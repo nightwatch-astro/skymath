@@ -70,3 +70,10 @@ repos:
   primary: "."
   additional:
     - "/Users/sjors/personal/dev/platevault"
+
+# Central Dolt sql-server on ctrl (agent-fleet ADR 0004); user and password come from each host.
+dolt:
+    port: 3307
+
+# Record every bd mutation in the events journal (bd events, bd serve /v0/beads/events:watch).
+events-journal: true
