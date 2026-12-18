@@ -22,7 +22,10 @@ jobs:
       fail-fast: false
       matrix:
         # Pure-Rust crate — verify it stays portable across platforms.
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Pull requests build on Linux only. Pushes to main, manual runs and
+        # release PRs build on all three, so a platform regression still shows
+        # up before a release.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') && '["ubuntu-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
