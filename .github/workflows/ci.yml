@@ -172,6 +172,10 @@ jobs:
     uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@da8762df9fef955cf0d428a2b6baae1a492c88e5 # v1.0.0
     permissions:
       contents: read
+    with:
+      # v1.0.0 exports an empty GH_TOKEN when this is false, and zizmor then exits with an error
+      # ("GitHub token cannot be empty"). Online mode passes the job's GITHUB_TOKEN.
+      zizmor-online: true
 
   security:
     needs: changes
