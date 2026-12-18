@@ -58,7 +58,7 @@ jobs:
 
   lint:
     needs: [changes, select-light]
-    if: ${{ false && !cancelled() && fromJSON(needs.changes.outputs.plan).lint }} # TEMP gate proof: required skip
+    if: ${{ !cancelled() && fromJSON(needs.changes.outputs.plan).lint }}
     uses: srobroek/ci-workflows/.github/workflows/lint.yml@da8762df9fef955cf0d428a2b6baae1a492c88e5 # v1.0.0
     permissions:
       contents: read
@@ -165,9 +165,6 @@ jobs:
 
       - name: Docs
         run: cargo doc --no-deps
-
-      - name: TEMP gate proof (failure)
-        run: exit 1
 
   supply-chain:
     needs: changes
