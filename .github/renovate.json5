@@ -1,54 +1,32 @@
-// Renovate config. Automerge (minor, patch, digest, lock file maintenance) waits for the CI check: fmt · clippy · test (workflow "CI").
-// Majors and 0.x versions never automerge.
+// Renovate config. Extends the srobroek/ci-workflows default preset; the rules below are skymath's own.
+// Automerge waits for the required check (ci-gate / verdict, workflow "CI"). Majors and 0.x minors never automerge.
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended",
-    "helpers:pinGitHubActionDigests"
-  ],
-  "timezone": "Asia/Dubai",
-  "schedule": [
-    "before 6am on Monday"
+    "github>srobroek/ci-workflows//renovate/default"
   ],
   "ignorePaths": [
     "**/node_modules/**",
     "**/bower_components/**",
     "**/vendor/**",
+    "**/.venv/**",
+    "**/third_party/**",
     ".specify/**"
   ],
   "dependencyDashboard": {
     "enabled": true
   },
-  "prConcurrentLimit": 5,
-  "prHourlyLimit": 2,
   "automerge": false,
-  "platformAutomerge": false,
-  "automergeType": "pr",
   "ignoreTests": false,
-  "internalChecksFilter": "strict",
-  "minimumReleaseAge": "3 days",
-  "rangeStrategy": "update-lockfile",
   "labels": [
     "dependencies"
   ],
   "vulnerabilityAlerts": {
-    "enabled": true,
-    "labels": [
-      "security"
-    ],
-    "minimumReleaseAge": null
-  },
-  "lockFileMaintenance": {
-    "enabled": true,
-    "schedule": [
-      "before 6am on the first day of the month"
-    ],
-    "automerge": true,
-    "minimumReleaseAge": null
+    "enabled": true
   },
   "packageRules": [
     {
-      "description": "Automerge minor and patch updates (not 0.x) once CI passes",
+      "description": "Automerge minor and patch updates (not 0.x) of every dependency type once CI passes",
       "matchUpdateTypes": [
         "minor",
         "patch"
@@ -57,45 +35,10 @@
       "automerge": true
     },
     {
-      "description": "Automerge digest and pin updates once CI passes",
-      "matchUpdateTypes": [
-        "digest",
-        "pin",
-        "pinDigest"
-      ],
-      "automerge": true
-    },
-    {
-      "description": "cargo minor and patch updates",
-      "groupName": "cargo minor and patch",
-      "matchManagers": [
-        "cargo"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ]
-    },
-    {
-      "description": "github actions updates",
-      "groupName": "github actions",
-      "matchManagers": [
-        "github-actions"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest",
-        "pin",
-        "pinDigest"
-      ]
-    },
-    {
-      "description": "Major updates wait for approval on the Dependency Dashboard, then open their own PR and carry a label",
+      "description": "Majors keep the dependencies label next to the preset's major label",
       "matchUpdateTypes": [
         "major"
       ],
-      "dependencyDashboardApproval": true,
       "labels": [
         "dependencies",
         "major"

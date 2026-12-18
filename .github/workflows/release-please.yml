@@ -1,65 +1,60 @@
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
+#
+# The release App token (RELEASE_APP_CLIENT_ID, RELEASE_APP_BOT_LOGIN, RELEASE_APP_PRIVATE_KEY,
+# all org-wide) makes the release PR trigger CI like any other PR. Publishing stays in this
+# file: crates.io trusted publishing trusts this workflow's file name.
 name: release-please
 
 on:
   push:
     branches: [main]
 
-permissions:
-  contents: write
-  pull-requests: write
-  id-token: write # OIDC token exchange for crates.io trusted publishing
+permissions: {}
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false # a half-finished publish is worse than a queued one
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   release-please:
+    uses: srobroek/ci-workflows/.github/workflows/release-please.yml@da8762df9fef955cf0d428a2b6baae1a492c88e5 # v1.0.0
+    permissions:
+      contents: write
+      pull-requests: write
+    with:
+      app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+      bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
+    secrets:
+      app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+  # Runs only when merging the release PR cut a release.
+  publish:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # OIDC token exchange for crates.io trusted publishing
+    env:
+      CARGO_TERM_COLOR: always
     steps:
-      # Mint a short-lived token from the shared org release app. Unlike the
-      # default GITHUB_TOKEN, PRs and tags created with it DO trigger other
-      # workflows — so CI (unit tests) runs on the release PR. Credentials are
-      # provisioned org-wide (visibility=all):
-      #   RELEASE_APP_CLIENT_ID   — Actions variable
-      #   RELEASE_APP_PRIVATE_KEY — Actions secret
-      - name: Mint release app token
-        id: app-token
-        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1
-        with:
-          app-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-
-      - uses: googleapis/release-please-action@v5
-        id: release
-        with:
-          token: ${{ steps.app-token.outputs.token }}
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
-
-      # Everything below runs only when merging the release PR actually cut a
-      # release. Publishing lives in this same job because events created with
-      # GITHUB_TOKEN never trigger separate `on: release` workflows.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        if: ${{ steps.release.outputs.release_created }}
         with:
-          ref: ${{ steps.release.outputs.tag_name }} # build the released tag, not the branch tip
+          ref: ${{ needs.release-please.outputs.tag_name }} # build the released tag, not the branch tip
+          persist-credentials: false
 
       - name: Install Rust toolchain
-        if: ${{ steps.release.outputs.release_created }}
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
 
       # Trusted publishing: exchange this workflow's OIDC identity for a
       # short-lived crates.io token. No long-lived secret is stored.
-      - uses: rust-lang/crates-io-auth-action@v1
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
-        if: ${{ steps.release.outputs.release_created }}
 
       - name: Publish to crates.io
-        if: ${{ steps.release.outputs.release_created }}
         run: cargo publish
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
