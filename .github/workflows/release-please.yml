@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   release-please:
-    uses: srobroek/ci-workflows/.github/workflows/release-please.yml@8aa81b8611f7c8ff7c79ab7edc784712b1ebffad # v1.1.0
+    uses: srobroek/ci-workflows/.github/workflows/release-please.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
     permissions:
       contents: write
       pull-requests: write
