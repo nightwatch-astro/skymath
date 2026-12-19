@@ -9,91 +9,62 @@ on:
     branches: [main]
   pull_request:
     # edited: a retitled PR runs pr-title again. ready_for_review: ci-gate fails on a draft.
-    types: [opened, edited, synchronize, reopened, ready_for_review]
+    # labeled: the ci:heavy label starts a run that includes the heavy tier.
+    types: [opened, edited, synchronize, reopened, ready_for_review, labeled]
+  # The merge queue runs CI on each entry; ci-gate is the required check there too.
+  merge_group:
   workflow_dispatch:
 
 permissions: {}
 
-# A new push cancels the PR's older run. Runs on main are never cancelled.
+# A new push cancels the PR's older run. Other runs get their own group and are never cancelled.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # One boolean per gated job. pr-title runs on pull requests only.
-  changes:
-    name: plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    outputs:
-      plan: ${{ steps.plan.outputs.plan }}
-    steps:
-      - id: plan
-        env:
-          IS_PR: ${{ github.event_name == 'pull_request' }}
-        run: |
-          set -euo pipefail
-          plan='{"lint":true,"rust":true,"supply-chain":true,"security":true,"secrets-scan":true,"pr-title":'"$IS_PR"'}'
-          echo "$plan"
-          echo "plan=$plan" >> "$GITHUB_OUTPUT"
-
-  select-light:
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aa81b8611f7c8ff7c79ab7edc784712b1ebffad # v1.1.0
-    permissions: {}
+  # Decides which lanes run and where. The lanes are in .github/ci-lanes.yml.
+  plan:
+    uses: srobroek/ci-workflows/.github/workflows/plan.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
+    permissions:
+      contents: read
     with:
-      class: light
-      min-idle: 1 # lint
+      bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
+      # The old workflow tested every release PR on all three platforms, so keep rust on them.
+      release-pr-lanes: '["lint","rust"]'
+      blacksmith-enabled: ${{ vars.BLACKSMITH_ENABLED }}
     secrets:
-      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
-
-  select-heavy:
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aa81b8611f7c8ff7c79ab7edc784712b1ebffad # v1.1.0
-    permissions: {}
-    with:
-      class: heavy
-      min-idle: 1 # the Linux leg of rust
-    secrets:
-      app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
+      RUNNER_SELECT_APP_KEY: ${{ secrets.RUNNER_SELECT_APP_KEY }}
 
   lint:
-    needs: [changes, select-light]
-    if: ${{ !cancelled() && fromJSON(needs.changes.outputs.plan).lint }}
-    uses: srobroek/ci-workflows/.github/workflows/lint.yml@8aa81b8611f7c8ff7c79ab7edc784712b1ebffad # v1.1.0
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).lint }}
+    uses: srobroek/ci-workflows/.github/workflows/lint.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
     permissions:
       contents: read
     with:
       languages: '["rust"]'
-      runs-on: ${{ needs.select-light.outputs.runs-on || '"ubuntu-latest"' }}
+      runs-on: ${{ needs.plan.outputs.runs-on-light }}
 
-  # The repository's own Rust job: v1 has no shared test workflow. The Linux leg is routed.
+  # Stays local: the shared test.yml runs nextest with --locked, and this job also checks
+  # rustdoc. It runs on Linux only; the Windows and macOS legs are the heavy tier (heavy.yml).
   rust:
     name: fmt · clippy · test
-    needs: [changes, select-heavy]
-    if: ${{ !cancelled() && fromJSON(needs.changes.outputs.plan).rust }}
-    runs-on: ${{ matrix.os == 'linux' && fromJSON(needs.select-heavy.outputs.runs-on || '"ubuntu-latest"') || matrix.os }}
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).rust }}
+    runs-on: ${{ fromJSON(needs.plan.outputs.runs-on-heavy || '"ubuntu-latest"') }}
     timeout-minutes: 30
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        # Pure-Rust crate: verify it stays portable across platforms.
-        # Pull requests build on Linux only. Pushes to main, manual runs and
-        # release PRs build on all three, so a platform regression still shows
-        # up before a release.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') && '["linux"]' || '["linux","windows-latest","macos-latest"]') }}
     defaults:
       run:
         shell: bash
     env:
       CARGO_TERM_COLOR: always
       RUSTFLAGS: "-D warnings"
-      # No incremental artifacts (sccache cannot cache them) and retries for flaky downloads.
+      # No incremental artifacts (sccache cannot cache them).
       CARGO_INCREMENTAL: "0"
       CARGO_NET_RETRY: "10"
-      # renovate: datasource=github-releases depName=mozilla/sccache
-      SCCACHE_VERSION: v0.21.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,54 +76,11 @@ jobs:
           toolchain: stable
           components: rustfmt, clippy
 
-      # Caching follows srobroek/ci-workflows docs/caching.md: every run restores; only pushes
-      # to main save. On the pool, the image's host caches replace rust-cache.
-      - name: Cache plan
-        id: cache
-        env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          RUNNER_ENV: ${{ runner.environment }}
-        run: |
-          set -euo pipefail
-          save=false pool=false hosted=true
-          case "$EVENT" in
-            push | schedule) if [ "$REF" = "refs/heads/$DEFAULT_BRANCH" ]; then save=true; fi ;;
-          esac
-          if [ "$RUNNER_ENV" = self-hosted ] && [ -d /pool-cache ]; then pool=true hosted=false; fi
-          echo "save=$save pool=$pool hosted=$hosted"
-          { echo "save=$save"; echo "pool=$pool"; echo "hosted=$hosted"; } >> "$GITHUB_OUTPUT"
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: ${{ steps.cache.outputs.hosted == 'true' }}
+      # Caches follow srobroek/ci-workflows docs/caching.md: rust-cache on hosted runners, the
+      # host's sccache on the pool. Only trusted runs save.
+      - uses: srobroek/ci-workflows/actions/setup-ci@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
         with:
-          save-if: ${{ steps.cache.outputs.save }}
-
-      - name: Install sccache
-        if: ${{ steps.cache.outputs.hosted == 'true' }}
-        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-        with:
-          version: ${{ env.SCCACHE_VERSION }}
-
-      # Hosted: the GitHub cache backend. Pool: the image's sccache and its SCCACHE_DIR.
-      # Either cache is read-only unless the run saves.
-      - name: Configure sccache
-        env:
-          HOSTED: ${{ steps.cache.outputs.hosted }}
-          SAVE: ${{ steps.cache.outputs.save }}
-        run: |
-          set -euo pipefail
-          if ! command -v sccache >/dev/null; then echo "::notice::no sccache on this runner: Rust builds run uncached"; exit 0; fi
-          {
-            echo "RUSTC_WRAPPER=sccache"
-            if [ "$HOSTED" = true ]; then
-              echo "SCCACHE_GHA_ENABLED=true"
-              if [ "$SAVE" != true ]; then echo "SCCACHE_GHA_RW_MODE=READ_ONLY"; fi
-            elif [ "$SAVE" != true ]; then
-              echo "SCCACHE_LOCAL_RW_MODE=READ_ONLY"
-            fi
-          } >> "$GITHUB_ENV"
+          install: none
 
       - name: Format
         run: cargo fmt --check
@@ -167,38 +95,49 @@ jobs:
         run: cargo doc --no-deps
 
   supply-chain:
-    needs: changes
-    if: ${{ !cancelled() && fromJSON(needs.changes.outputs.plan)['supply-chain'] }}
-    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@8aa81b8611f7c8ff7c79ab7edc784712b1ebffad # v1.1.0
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['supply-chain'] }}
+    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
     permissions:
       contents: read
 
   security:
-    needs: changes
-    if: ${{ !cancelled() && fromJSON(needs.changes.outputs.plan).security }}
-    uses: srobroek/ci-workflows/.github/workflows/security.yml@8aa81b8611f7c8ff7c79ab7edc784712b1ebffad # v1.1.0
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).security }}
+    uses: srobroek/ci-workflows/.github/workflows/security.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
     permissions:
       contents: read
       actions: read
 
   secrets-scan:
-    needs: changes
-    if: ${{ !cancelled() && fromJSON(needs.changes.outputs.plan)['secrets-scan'] }}
-    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@8aa81b8611f7c8ff7c79ab7edc784712b1ebffad # v1.1.0
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['secrets-scan'] }}
+    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
     permissions:
       contents: read
 
   pr-title:
-    needs: changes
-    if: ${{ !cancelled() && fromJSON(needs.changes.outputs.plan)['pr-title'] }}
-    uses: srobroek/ci-workflows/.github/workflows/pr-title.yml@8aa81b8611f7c8ff7c79ab7edc784712b1ebffad # v1.1.0
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['pr-title'] }}
+    uses: srobroek/ci-workflows/.github/workflows/pr-title.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
     permissions: {}
+
+  # The heavy tier (docs/test-tiers.md): Windows and macOS. It runs on dispatch, the ci:heavy
+  # label and a release PR, and nightly in nightly.yml. Any other run skips it, and ci-gate
+  # accepts the skip. rc-gate reads this job's gate ("heavy / heavy-gate") on a release PR.
+  heavy:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).heavy }}
+    uses: ./.github/workflows/heavy.yml
+    permissions:
+      contents: read
 
   ci-gate:
     if: ${{ always() }}
-    needs: [changes, lint, rust, supply-chain, security, secrets-scan, pr-title]
-    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@8aa81b8611f7c8ff7c79ab7edc784712b1ebffad # v1.1.0
+    needs: [plan, lint, rust, heavy, supply-chain, security, secrets-scan, pr-title]
+    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@4f60ce152d6d3c9d9a1a76c2c806bd5515180d1b # v1.4.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}
-      plan: ${{ needs.changes.outputs.plan }}
+      plan: ${{ needs.plan.outputs.lanes }}
+      planner: plan
