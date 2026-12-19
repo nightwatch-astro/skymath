@@ -39,7 +39,7 @@ jobs:
           echo "plan=$plan" >> "$GITHUB_OUTPUT"
 
   select-light:
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@da8762df9fef955cf0d428a2b6baae1a492c88e5 # v1.0.0
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aa81b8611f7c8ff7c79ab7edc784712b1ebffad # v1.1.0
     permissions: {}
     with:
       class: light
@@ -48,7 +48,7 @@ jobs:
       app-private-key: ${{ secrets.RUNNER_SELECT_APP_KEY }}
 
   select-heavy:
-    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@da8762df9fef955cf0d428a2b6baae1a492c88e5 # v1.0.0
+    uses: srobroek/ci-workflows/.github/workflows/select-runner.yml@8aa81b8611f7c8ff7c79ab7edc784712b1ebffad # v1.1.0
     permissions: {}
     with:
       class: heavy
@@ -59,7 +59,7 @@ jobs:
   lint:
     needs: [changes, select-light]
     if: ${{ !cancelled() && fromJSON(needs.changes.outputs.plan).lint }}
-    uses: srobroek/ci-workflows/.github/workflows/lint.yml@da8762df9fef955cf0d428a2b6baae1a492c88e5 # v1.0.0
+    uses: srobroek/ci-workflows/.github/workflows/lint.yml@8aa81b8611f7c8ff7c79ab7edc784712b1ebffad # v1.1.0
     permissions:
       contents: read
     with:
@@ -169,18 +169,14 @@ jobs:
   supply-chain:
     needs: changes
     if: ${{ !cancelled() && fromJSON(needs.changes.outputs.plan)['supply-chain'] }}
-    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@da8762df9fef955cf0d428a2b6baae1a492c88e5 # v1.0.0
+    uses: srobroek/ci-workflows/.github/workflows/supply-chain.yml@8aa81b8611f7c8ff7c79ab7edc784712b1ebffad # v1.1.0
     permissions:
       contents: read
-    with:
-      # v1.0.0 exports an empty GH_TOKEN when this is false, and zizmor then exits with an error
-      # ("GitHub token cannot be empty"). Online mode passes the job's GITHUB_TOKEN.
-      zizmor-online: true
 
   security:
     needs: changes
     if: ${{ !cancelled() && fromJSON(needs.changes.outputs.plan).security }}
-    uses: srobroek/ci-workflows/.github/workflows/security.yml@da8762df9fef955cf0d428a2b6baae1a492c88e5 # v1.0.0
+    uses: srobroek/ci-workflows/.github/workflows/security.yml@8aa81b8611f7c8ff7c79ab7edc784712b1ebffad # v1.1.0
     permissions:
       contents: read
       actions: read
@@ -188,20 +184,20 @@ jobs:
   secrets-scan:
     needs: changes
     if: ${{ !cancelled() && fromJSON(needs.changes.outputs.plan)['secrets-scan'] }}
-    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@da8762df9fef955cf0d428a2b6baae1a492c88e5 # v1.0.0
+    uses: srobroek/ci-workflows/.github/workflows/secrets-scan.yml@8aa81b8611f7c8ff7c79ab7edc784712b1ebffad # v1.1.0
     permissions:
       contents: read
 
   pr-title:
     needs: changes
     if: ${{ !cancelled() && fromJSON(needs.changes.outputs.plan)['pr-title'] }}
-    uses: srobroek/ci-workflows/.github/workflows/pr-title.yml@da8762df9fef955cf0d428a2b6baae1a492c88e5 # v1.0.0
+    uses: srobroek/ci-workflows/.github/workflows/pr-title.yml@8aa81b8611f7c8ff7c79ab7edc784712b1ebffad # v1.1.0
     permissions: {}
 
   ci-gate:
     if: ${{ always() }}
     needs: [changes, lint, rust, supply-chain, security, secrets-scan, pr-title]
-    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@da8762df9fef955cf0d428a2b6baae1a492c88e5 # v1.0.0
+    uses: srobroek/ci-workflows/.github/workflows/ci-gate.yml@8aa81b8611f7c8ff7c79ab7edc784712b1ebffad # v1.1.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}
