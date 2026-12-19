@@ -5,9 +5,14 @@ minimum_pre_commit_version: "3.5.0"
 # Hygiene + Rust checks run at commit time; only the secret scan runs on push.
 default_stages: [pre-commit]
 
-# Never reformat vendored / generated agentic tooling or the SpecKit scaffold —
-# those files are managed by APM / spec-kit, not by this repo's style rules.
-exclude: '^(\.claude/|\.agents/|\.codex/|\.specify/|apm_modules/)'
+# Never reformat vendored / generated agentic tooling, the SpecKit scaffold or
+# the CLA bot's signature store — those files are managed by APM / spec-kit /
+# pi / the CLA action, not by this repo's style rules.
+exclude: |
+  (?x)^(
+    \.claude/|\.agents/|\.codex/|\.pi/|\.project-setup/|\.specify/|
+    apm_modules/|signatures/
+  )
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
