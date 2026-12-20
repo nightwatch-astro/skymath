@@ -1,50 +1,9 @@
-// Renovate config. Extends the srobroek/ci-workflows default preset; the rules below are skymath's own.
-// Automerge waits for the required check (ci-gate / verdict, workflow "CI"). Majors and 0.x minors never automerge.
+// Renovate config. It extends the shared ci-workflows preset (github>srobroek/ci-workflows//renovate/default)
+// and keeps only what this repository needs beyond it.
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "github>srobroek/ci-workflows//renovate/default"
-  ],
-  "ignorePaths": [
-    "**/node_modules/**",
-    "**/bower_components/**",
-    "**/vendor/**",
-    "**/.venv/**",
-    "**/third_party/**",
-    ".specify/**"
-  ],
-  "dependencyDashboard": {
-    "enabled": true
-  },
-  "automerge": false,
-  "ignoreTests": false,
-  "labels": [
-    "dependencies"
-  ],
-  "vulnerabilityAlerts": {
-    "enabled": true
-  },
-  "packageRules": [
-    {
-      "description": "Automerge minor and patch updates (not 0.x) of every dependency type once CI passes",
-      "matchUpdateTypes": [
-        "minor",
-        "patch"
-      ],
-      "matchCurrentVersion": "!/^v?0/",
-      "automerge": true
-    },
-    {
-      "description": "Majors keep the dependencies label next to the preset's major label",
-      "matchUpdateTypes": [
-        "major"
-      ],
-      "labels": [
-        "dependencies",
-        "major"
-      ]
-    }
-  ],
+  "extends": ["github>srobroek/ci-workflows//renovate/default"],
+  // The pre-commit manager is off by default.
   "pre-commit": {
     "enabled": true
   }
