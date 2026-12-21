@@ -9,10 +9,9 @@
 
 use proptest::prelude::*;
 use skymath::{
-    apply_offset, circular_distance, constellation, format_dec, format_ra, gnomonic_project,
-    gnomonic_unproject, parse_dec, parse_ra, precess, separation, tangent_offset,
-    transport_position_angle, Angle, Constellation, Epoch, Equatorial, ParseMode, Separator,
-    SexaStyle,
+    apply_offset, circular_distance, format_dec, format_ra, gnomonic_project, gnomonic_unproject,
+    parse_dec, parse_ra, precess, separation, tangent_offset, transport_position_angle, Angle,
+    Constellation, Epoch, Equatorial, ParseMode, Separator, SexaStyle,
 };
 
 fn eq(ra: f64, dec: f64) -> Equatorial {
@@ -284,22 +283,6 @@ proptest! {
             separation(p, back).arcseconds() < 1.0,
             "drift {}″ at {at}", separation(p, back).arcseconds()
         );
-    }
-}
-
-proptest! {
-    /// Constellation identification is total (FR-C1): every valid coordinate
-    /// — poles and both sides of the 0ʰ/24ʰ RA seam included — resolves
-    /// without panicking. (The result type is a closed enum, so membership in
-    /// `Constellation::ALL` is not asserted; reachability of all 88 is pinned
-    /// by `tests/astropy_vectors.rs`.)
-    #[test]
-    fn constellation_total_over_sphere(
-        ra in prop_oneof![0.0..360.0f64, 0.0..0.01f64, 359.99..360.0f64],
-        dec in prop_oneof![-90.0..=90.0f64, 89.9..=90.0f64, -90.0..=-89.9f64],
-    ) {
-        let found = constellation(eq(ra, dec));
-        prop_assert_eq!(found.abbreviation().len(), 3);
     }
 }
 

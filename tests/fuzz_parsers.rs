@@ -93,3 +93,100 @@ fn fuzz_parse_constellation() {
             }
         });
 }
+
+// The harnesses above feed arbitrary text, which almost never parses, so they
+// mostly prove "no panic". The ones below build well-formed text from
+// arbitrary integers; every such input must parse, which exercises the
+// success path and the value checks.
+
+#[test]
+fn fuzz_valid_ra_dec_always_parse() {
+    bolero::check!()
+        .with_type::<(u8, u8, u8, u8, u8, u8, bool)>()
+        .with_iterations(ITERATIONS)
+        .for_each(|&(h, m, s, d, dm, ds, south)| {
+            let (h, m, s) = (h % 24, m % 60, s % 60);
+            let (d, dm, ds) = (d % 90, dm % 60, ds % 60);
+            let sign = if south { '-' } else { '+' };
+            let ra = format!("{h:02}:{m:02}:{s:02}");
+            let dec = format!("{sign}{d:02}:{dm:02}:{ds:02}");
+
+            let ra_parsed = parse_ra(&ra, ParseMode::Strict).expect(&ra);
+            let want_ra = (f64::from(h) + f64::from(m) / 60.0 + f64::from(s) / 3600.0) * 15.0;
+            assert!((ra_parsed.degrees() - want_ra).abs() < 1e-9, "{ra}");
+
+            let dec_parsed = parse_dec(&dec, ParseMode::Strict).expect(&dec);
+            let magnitude = f64::from(d) + f64::from(dm) / 60.0 + f64::from(ds) / 3600.0;
+            let want_dec = if south { -magnitude } else { magnitude };
+            assert!((dec_parsed.degrees() - want_dec).abs() < 1e-9, "{dec}");
+
+            let pair = Equatorial::parse_j2000(&ra, &dec, ParseMode::Strict).expect(&ra);
+            assert!((0.0..360.0).contains(&pair.ra().degrees()), "{ra}");
+        });
+}
+
+#[test]
+fn fuzz_valid_location_always_parses() {
+    bolero::check!()
+        .with_type::<(u8, u8, u8, u8, u8, u8, bool, bool)>()
+        .with_iterations(ITERATIONS)
+        .for_each(|&(d, m, s, d2, m2, s2, south, west)| {
+            let lat = format!(
+                "{}{:02} {:02} {:02}",
+                if south { '-' } else { '+' },
+                d % 90,
+                m % 60,
+                s % 60
+            );
+            let lon = format!(
+                "{}{:03} {:02} {:02}",
+                if west { '-' } else { '+' },
+                d2 % 180,
+                m2 % 60,
+                s2 % 60
+            );
+            let site = Location::parse(&lat, &lon, 0.0).expect(&lat);
+            assert!((-90.0..=90.0).contains(&site.latitude().degrees()), "{lat}");
+            assert!(
+                (-180.0..=180.0).contains(&site.longitude().degrees()),
+                "{lon}"
+            );
+        });
+}
+
+#[test]
+fn fuzz_valid_date_obs_always_parses() {
+    bolero::check!()
+        .with_type::<(u16, u8, u8, u8, u8, u8)>()
+        .with_iterations(ITERATIONS)
+        .for_each(|&(year, month, day, hour, minute, second)| {
+            let text = format!(
+                "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
+                1 + year % 9999,
+                1 + month % 12,
+                1 + day % 28,
+                hour % 24,
+                minute % 60,
+                second % 60
+            );
+            let dt = parse_date_obs(&text).expect(&text);
+            assert_eq!(format_date_obs(dt), text);
+        });
+}
+
+#[test]
+fn fuzz_valid_constellation_always_parses() {
+    bolero::check!()
+        .with_type::<(u8, bool)>()
+        .with_iterations(ITERATIONS)
+        .for_each(|&(index, upper)| {
+            let expected = Constellation::ALL[usize::from(index) % Constellation::ALL.len()];
+            let abbreviation = expected.abbreviation();
+            let text = if upper {
+                abbreviation.to_ascii_uppercase()
+            } else {
+                abbreviation.to_ascii_lowercase()
+            };
+            assert_eq!(text.parse::<Constellation>(), Ok(expected), "{text}");
+        });
+}

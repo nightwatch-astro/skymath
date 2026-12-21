@@ -44,6 +44,21 @@ fn rounding_carry_reaches_the_minute_field() {
     );
 }
 
+/// 59.9996 arcseconds at two places carries through the minute into the
+/// degrees field; the range property alone would accept `+10:00:00.00`.
+#[test]
+fn rounding_carry_reaches_the_degrees_field() {
+    let degrees = 10.0 + 59.0 / 60.0 + 59.9996 / 3600.0;
+    assert_eq!(
+        format_dec(Angle::from_degrees(degrees), style(2)),
+        "+11:00:00.00"
+    );
+    assert_eq!(
+        format_dec(Angle::from_degrees(-degrees), style(2)),
+        "-11:00:00.00"
+    );
+}
+
 /// Degrees for display unit `k` (one unit = `unit_degrees`), shifted by `shift`
 /// units. Shifts of `-0.5 * 10^-places` sit exactly on a rounding carry.
 fn near_boundary(k: u32, unit_degrees: f64, places: u8, jitter: i8) -> f64 {

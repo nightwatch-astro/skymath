@@ -1,9 +1,10 @@
 # cargo-mutants configuration (report-only; not a CI gate).
 # Run scoped, e.g.: cargo mutants --file src/angle.rs --jobs 2 --no-shuffle --timeout 60
 exclude_globs = ["tests/**", "examples/**", "benches/**"]
+# Skip mutants in `Debug` impls only. `Constellation::fmt` is the crate's one
+# `Display` impl and is not excluded: its output is checked by
+# tests/properties.rs (`c.to_string() == c.name()` for all 88).
 exclude_re = [
-    "impl (fmt::)?(Display|Debug) for",
-    "impl (core::)?fmt::(Display|Debug) for",
-    "<impl (fmt::)?(Display|Debug) for .*>::fmt",
-    ".*::fmt",
+    "impl (fmt::)?Debug for",
+    "impl (core::)?fmt::Debug for",
 ]

@@ -8,7 +8,37 @@
 //! Only compiled/run with `--features serde`.
 #![cfg(feature = "serde")]
 
-use skymath::Constellation;
+use skymath::{
+    Angle, Constellation, CrossingOutcome, Ecliptic, Epoch, Equatorial, Galactic, GnomonicPoint,
+    Horizontal, Location, ParseMode, Separator, SexaStyle, TangentOffset, Twilight,
+    TwilightOutcome,
+};
+
+/// Compile-time guard for the README promise that every public data type
+/// implements `Serialize` and `Deserialize`. Dropping a derive fails the
+/// build; the derive output itself is serde's to test, so nothing runs.
+#[allow(dead_code)]
+fn public_types_implement_serde<T: serde::Serialize + serde::de::DeserializeOwned>() {}
+
+#[allow(dead_code)]
+fn assert_public_types_implement_serde() {
+    public_types_implement_serde::<Angle>();
+    public_types_implement_serde::<Constellation>();
+    public_types_implement_serde::<CrossingOutcome>();
+    public_types_implement_serde::<Ecliptic>();
+    public_types_implement_serde::<Epoch>();
+    public_types_implement_serde::<Equatorial>();
+    public_types_implement_serde::<Galactic>();
+    public_types_implement_serde::<GnomonicPoint>();
+    public_types_implement_serde::<Horizontal>();
+    public_types_implement_serde::<Location>();
+    public_types_implement_serde::<ParseMode>();
+    public_types_implement_serde::<Separator>();
+    public_types_implement_serde::<SexaStyle>();
+    public_types_implement_serde::<TangentOffset>();
+    public_types_implement_serde::<Twilight>();
+    public_types_implement_serde::<TwilightOutcome>();
+}
 
 fn round_trip<T>(value: &T) -> T
 where
