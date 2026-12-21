@@ -1,7 +1,24 @@
 lanes:
   lint: {tier: pr, events: [pull_request]}
+  # Tests and rustdoc. On a PR it runs only when a path the crate builds or tests from changed.
+  # README.md and docs/guide.md compile into the crate docs (src/lib.rs include_str!), so they count.
+  # The merge queue, pushes, nightly and dispatch force it (force: below), so main is tested in full.
   rust:
     jobs: 1
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "benches/**"
+      - "examples/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".cargo/**"
+      - ".config/**"
+      - "README.md"
+      - "docs/guide.md"
+      - ".github/ci-lanes.yml"
+      - ".github/workflows/ci.yml"
   # The heavy tier: the Windows and macOS legs. No paths: a heavy lane takes none.
   heavy:
     tier: heavy
@@ -10,3 +27,10 @@ lanes:
   secrets-scan: {}
   pr-title:
     events: [pull_request]
+# merge_group joins the default forced events (push, schedule, workflow_dispatch): the queue
+# runs every lane, whatever the paths say.
+force:
+  merge_group: all
+  push: all
+  schedule: all
+  workflow_dispatch: all
