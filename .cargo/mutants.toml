@@ -1,0 +1,9 @@
+# cargo-mutants configuration (report-only; not a CI gate).
+# Run scoped, e.g.: cargo mutants --file src/angle.rs --jobs 2 --no-shuffle --timeout 60
+exclude_globs = ["tests/**", "examples/**", "benches/**"]
+exclude_re = [
+    "impl (fmt::)?(Display|Debug) for",
+    "impl (core::)?fmt::(Display|Debug) for",
+    "<impl (fmt::)?(Display|Debug) for .*>::fmt",
+    ".*::fmt",
+]
