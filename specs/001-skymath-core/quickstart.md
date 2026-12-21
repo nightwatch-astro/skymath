@@ -6,12 +6,12 @@ Validation guide — proves the feature works end-to-end. See
 
 ## Prerequisites
 
-- Rust ≥ 1.74 (pinned via `rust-toolchain.toml`), optionally `just`.
+- Rust ≥ 1.74 (pinned via `rust-toolchain.toml`), optionally `task`.
 
 ## Full local gate
 
 ```sh
-just verify          # fmt-check + clippy -D warnings + all tests + doc build
+task verify          # fmt-check + clippy -D warnings + all tests + doc build
 cargo test --all-features   # includes the serde feature suite
 cargo doc --no-deps         # must be warning-free (missing_docs enforced)
 ```

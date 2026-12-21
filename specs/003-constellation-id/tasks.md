@@ -49,7 +49,7 @@
   feature bullet
 - [x] T012 Docs & gate: module provenance header, NOTICE paragraph (Roman 1987 /
   ADC VI/42), `docs/DECISIONS.md` build-log entry; accuracy/behavior-claim audit (every
-  documented convention test-pinned); full gate (`just verify`,
+  documented convention test-pinned); full gate (`task verify`,
   `cargo test --all-features`, `cargo doc --no-deps --all-features` warning-free);
   update spec artifacts if implementation deviates
 

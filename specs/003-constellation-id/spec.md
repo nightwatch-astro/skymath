@@ -112,7 +112,7 @@ abbreviation; names and abbreviations match the official IAU list exactly.
   σ Octantis, both Serpens regions) all reproduce.
 - **SC-003**: All 88 typed values are reachable from lookups in the test suite, and all
   88 round-trip abbreviation ↔ value ↔ name against the official IAU list.
-- **SC-004**: Full gate green (`just verify`, `cargo test --all-features`,
+- **SC-004**: Full gate green (`task verify`, `cargo test --all-features`,
   `cargo doc --no-deps --all-features` warning-free) with the crate's `missing_docs`
   lint.
 - **SC-005**: v0.2 API untouched — additive release (0.3.0), no breaking changes, no new
