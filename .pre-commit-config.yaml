@@ -1,8 +1,9 @@
-# Pre-commit hygiene + Rust quality gate for target-match.
+# Pre-commit hygiene + Rust quality gate for skymath.
 # Install with: pre-commit install -t pre-commit -t pre-push
 minimum_pre_commit_version: "3.5.0"
 
-# Hygiene + Rust checks run at commit time; only the secret scan runs on push.
+# Hygiene checks run at commit time. The Cargo hooks and the secret scan run on push: CI runs
+# fmt and Clippy once, in the shared lint job, so the Cargo hooks are kept out of its prek run.
 default_stages: [pre-commit]
 
 # Never reformat vendored / generated agentic tooling, the SpecKit scaffold or
@@ -28,7 +29,7 @@ repos:
       - id: mixed-line-ending
         args: ["--fix=lf"]
 
-  # Rust format + lint, run through the project toolchain (rust files only).
+  # Rust format + lint, run through the project toolchain (rust files only), before a push.
   - repo: local
     hooks:
       - id: cargo-fmt
@@ -37,12 +38,14 @@ repos:
         language: system
         types: [rust]
         pass_filenames: false
+        stages: [pre-push]
       - id: cargo-clippy
         name: cargo clippy
         entry: cargo clippy --all-targets --all-features -- -D warnings
         language: system
         types: [rust]
         pass_filenames: false
+        stages: [pre-push]
 
   # Secret scan on push (defense in depth for a publishable crate).
   - repo: https://github.com/gitleaks/gitleaks
