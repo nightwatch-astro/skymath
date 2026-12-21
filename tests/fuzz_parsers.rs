@@ -121,7 +121,8 @@ fn fuzz_valid_ra_dec_always_parse() {
             assert!((dec_parsed.degrees() - want_dec).abs() < 1e-9, "{dec}");
 
             let pair = Equatorial::parse_j2000(&ra, &dec, ParseMode::Strict).expect(&ra);
-            assert!((0.0..360.0).contains(&pair.ra().degrees()), "{ra}");
+            assert!((pair.ra().degrees() - want_ra).abs() < 1e-9, "{ra}");
+            assert!((pair.dec().degrees() - want_dec).abs() < 1e-9, "{dec}");
         });
 }
 
@@ -131,24 +132,25 @@ fn fuzz_valid_location_always_parses() {
         .with_type::<(u8, u8, u8, u8, u8, u8, bool, bool)>()
         .with_iterations(ITERATIONS)
         .for_each(|&(d, m, s, d2, m2, s2, south, west)| {
-            let lat = format!(
-                "{}{:02} {:02} {:02}",
-                if south { '-' } else { '+' },
-                d % 90,
-                m % 60,
-                s % 60
-            );
-            let lon = format!(
-                "{}{:03} {:02} {:02}",
-                if west { '-' } else { '+' },
-                d2 % 180,
-                m2 % 60,
-                s2 % 60
-            );
+            let (d, m, s) = (d % 90, m % 60, s % 60);
+            let (d2, m2, s2) = (d2 % 180, m2 % 60, s2 % 60);
+            let lat = format!("{}{d:02} {m:02} {s:02}", if south { '-' } else { '+' });
+            let lon = format!("{}{d2:03} {m2:02} {s2:02}", if west { '-' } else { '+' });
+            let signed = |negative: bool, d: u8, m: u8, s: u8| {
+                let magnitude = f64::from(d) + f64::from(m) / 60.0 + f64::from(s) / 3600.0;
+                if negative {
+                    -magnitude
+                } else {
+                    magnitude
+                }
+            };
+            let want_lat = signed(south, d, m, s);
+            let want_lon = signed(west, d2, m2, s2);
+
             let site = Location::parse(&lat, &lon, 0.0).expect(&lat);
-            assert!((-90.0..=90.0).contains(&site.latitude().degrees()), "{lat}");
+            assert!((site.latitude().degrees() - want_lat).abs() < 1e-9, "{lat}");
             assert!(
-                (-180.0..=180.0).contains(&site.longitude().degrees()),
+                (site.longitude().degrees() - want_lon).abs() < 1e-9,
                 "{lon}"
             );
         });
@@ -177,16 +179,23 @@ fn fuzz_valid_date_obs_always_parses() {
 #[test]
 fn fuzz_valid_constellation_always_parses() {
     bolero::check!()
-        .with_type::<(u8, bool)>()
+        .with_type::<(u8, u8)>()
         .with_iterations(ITERATIONS)
-        .for_each(|&(index, upper)| {
+        .for_each(|&(index, case_mask)| {
             let expected = Constellation::ALL[usize::from(index) % Constellation::ALL.len()];
-            let abbreviation = expected.abbreviation();
-            let text = if upper {
-                abbreviation.to_ascii_uppercase()
-            } else {
-                abbreviation.to_ascii_lowercase()
-            };
+            // Bit i of the mask upper-cases letter i, so mixed spellings occur.
+            let text: String = expected
+                .abbreviation()
+                .chars()
+                .enumerate()
+                .map(|(i, c)| {
+                    if case_mask >> i & 1 == 1 {
+                        c.to_ascii_uppercase()
+                    } else {
+                        c.to_ascii_lowercase()
+                    }
+                })
+                .collect();
             assert_eq!(text.parse::<Constellation>(), Ok(expected), "{text}");
         });
 }

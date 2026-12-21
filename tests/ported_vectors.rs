@@ -47,9 +47,8 @@ proptest! {
 
     /// At exactly +/-90 degrees latitude the azimuth is degenerate and
     /// reported as the meridian side: 180 when the target is west of the
-    /// meridian (positive hour angle), 0 when east. Targets within 3 degrees
-    /// of the meridian are skipped because precession shifts the hour angle
-    /// the check reads from the J2000 position.
+    /// meridian (positive hour angle), 0 when east. `hour_angle` precesses the
+    /// target itself, so the check reads the same hour angle `alt_az` uses.
     #[test]
     fn polar_site_azimuth_is_the_meridian_side(
         ra in 0.0..360.0f64,
@@ -63,7 +62,6 @@ proptest! {
         let site = Location::new(Angle::from_degrees(lat), Angle::from_degrees(lon), 0.0).unwrap();
         let at = datetime!(2024-03-20 12:00 UTC) + Duration::hours(hours);
         let ha = hour_angle(target, at, &site).radians();
-        prop_assume!(ha.sin().abs() > 0.05);
         let az = alt_az(target, at, &site).azimuth.degrees();
         let expected = if ha.sin() > 0.0 { 180.0 } else { 0.0 };
         prop_assert_eq!(az, expected, "ha {} deg", ha.to_degrees());
