@@ -9,10 +9,6 @@ on:
   pull_request:
     # edited: a retitled PR runs pr-title again. ready_for_review: ci-gate fails on a draft.
     # labeled: the ci:heavy label starts a run that includes the heavy tier.
-    # A body edit or a label other than ci:heavy starts a run that skips every job (the `if` on plan
-    # and ci-gate), so it neither reruns CI nor cancels the run for the head. A title or base edit,
-    # new code, a reopen and a draft turned ready all still run in full, and so does every run on a
-    # release PR (the release bot's author and a release-please-- branch, as plan decides).
     types: [opened, edited, synchronize, reopened, ready_for_review, labeled]
   # The merge queue runs CI on each entry; ci-gate is the required check there too.
   merge_group:
@@ -21,18 +17,13 @@ on:
 permissions: {}
 
 # A new push cancels the PR's older run. Other runs get their own group and are never cancelled.
-# A skipped run (see `on`) has a group of its own, so it cannot cancel the run for the head.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}${{ (github.event_name == 'pull_request' && !(github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN && startsWith(github.head_ref, 'release-please--')) && ((github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) || (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy'))) && '-skipped' || '' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Decides which lanes run. The lanes are in .github/ci-lanes.yml.
-  # Skipped, with everything after it, on an edit or label that changes nothing CI checks. The
-  # previous run's ci-gate verdict then stays the head's verdict. A release PR always runs in
-  # full: rc-gate reads its newest CI run for the heavy gate.
   plan:
-    if: ${{ !(github.event_name == 'pull_request' && !(github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN && startsWith(github.head_ref, 'release-please--')) && ((github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) || (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy'))) }}
     uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
@@ -148,7 +139,7 @@ jobs:
       actions: read # exact-head-fuzz looks up the fuzz-head run on a release PR's head
 
   ci-gate:
-    if: ${{ always() && !(github.event_name == 'pull_request' && !(github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN && startsWith(github.head_ref, 'release-please--')) && ((github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) || (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy'))) }}
+    if: ${{ always() }}
     needs: [plan, lint, rust, heavy, supply-chain, security, secrets-scan, pr-title]
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions: {}
