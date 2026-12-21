@@ -85,8 +85,12 @@ jobs:
       - name: Docs
         run: cargo doc --no-deps
 
-  # The crate's declared rust-version (Cargo.toml) must still build with the committed lockfile.
-  # Runs on the exact head: on a pull request the checkout is the head commit, not the merge commit.
+  # The declared minimum Rust: a locked, all-features check of the library on the head commit.
+  # The toolchain is read from rust-version in Cargo.toml, so the two cannot drift apart. The
+  # check leaves out the tests, which build the dev-dependencies.
+  # The committed Cargo.lock stays at the newest patched versions. This job resolves its own
+  # lockfile in the runner workspace (rust-version aware), so the supply-chain lane keeps
+  # scanning the real lockfile.
   msrv:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -98,6 +102,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # On a PR, the head commit, as in cross-os.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
@@ -106,12 +111,36 @@ jobs:
         with:
           toolchain: stable
 
-      - name: Check on the declared rust-version
+      - name: Read rust-version
+        id: msrv
         run: |
           set -euo pipefail
-          msrv=$(cargo metadata --no-deps --format-version 1 | jq -er '.packages[0].rust_version')
-          rustup toolchain install "$msrv" --profile minimal --no-self-update
-          cargo "+$msrv" check --locked --all-features
+          version=$(sed -n 's/^rust-version *= *"\([0-9][0-9.]*\)".*/\1/p' Cargo.toml | head -n 1)
+          if [ -z "$version" ]; then
+            echo "::error::Cargo.toml has no rust-version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve a lockfile that fits the minimum Rust
+        # The runner's stable cargo picks the newest versions that still build on rust-version.
+        run: |
+          set -euo pipefail
+          rm -f Cargo.lock
+          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo generate-lockfile
+
+      - name: Install the minimum Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: ${{ steps.msrv.outputs.version }}
+
+      # rust-toolchain.toml selects stable for a bare cargo, so RUSTUP_TOOLCHAIN names the minimum.
+      - name: Check on the minimum Rust
+        env:
+          RUSTUP_TOOLCHAIN: ${{ steps.msrv.outputs.version }}
+        run: |
+          rustc --version
+          cargo check --locked --all-features
 
   # Certifies fuzz_parsers on the exact head of a release PR without running it in the pull_request
   # event. fuzz-head.yml runs it on Linux, Windows and macOS on the head commit when release-please
