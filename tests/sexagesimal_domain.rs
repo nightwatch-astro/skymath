@@ -2,13 +2,18 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Exhaustive check that formatted sexagesimal output stays inside the
-//! sexagesimal domain: neither the minutes nor the seconds field may reach 60.
+//! Property check that formatted sexagesimal output stays inside the
+//! sexagesimal domain: neither the minutes nor the seconds field may reach 60,
+//! the hours field stays below 24 and the degrees field at or below 90.
 //!
 //! Hand-picked cases do not cover this: the defect it guards against was a
-//! float-error tail, so the sweep walks the whole display domain at
-//! millidegree resolution.
+//! float-error tail at rounding carries. Random doubles almost never land on a
+//! carry boundary, so the strategy builds values on and next to the boundaries
+//! (a whole display unit minus half the last printed place, jittered by float
+//! noise) as well as on a millidegree grid over the display domain.
+//! It replaces an exhaustive 0.9 s millidegree sweep.
 
+use proptest::prelude::*;
 use skymath::{format_dec, format_ra, Angle, Separator, SexaStyle};
 
 fn style(seconds_places: u8) -> SexaStyle {
@@ -16,23 +21,6 @@ fn style(seconds_places: u8) -> SexaStyle {
         separator: Separator::Colons,
         seconds_places,
     }
-}
-
-/// Minutes and seconds fields of `hh:mm:ss[.sss]`, sign stripped.
-fn minute_and_second_fields(formatted: &str) -> (f64, f64) {
-    let mut fields = formatted
-        .trim_start_matches(['+', '-'])
-        .split(':')
-        .skip(1)
-        .map(|f| f.parse::<f64>().expect("numeric sexagesimal field"));
-    let minutes = fields.next().expect("minutes field");
-    let seconds = fields.next().expect("seconds field");
-    (minutes, seconds)
-}
-
-fn out_of_domain(formatted: &str) -> bool {
-    let (minutes, seconds) = minute_and_second_fields(formatted);
-    minutes >= 60.0 || seconds >= 60.0
 }
 
 #[test]
@@ -56,37 +44,89 @@ fn rounding_carry_reaches_the_minute_field() {
     );
 }
 
+/// 59.9996 arcseconds at two places carries through the minute into the
+/// degrees field; the range property alone would accept `+10:00:00.00`.
 #[test]
-fn millidegree_sweep_never_emits_a_60_field() {
-    for places in [0u8, 2, 5] {
-        let style = style(places);
+fn rounding_carry_reaches_the_degrees_field() {
+    let degrees = 10.0 + 59.0 / 60.0 + 59.9996 / 3600.0;
+    assert_eq!(
+        format_dec(Angle::from_degrees(degrees), style(2)),
+        "+11:00:00.00"
+    );
+    assert_eq!(
+        format_dec(Angle::from_degrees(-degrees), style(2)),
+        "-11:00:00.00"
+    );
+}
 
-        let mut ra_offenders = Vec::new();
-        for millidegrees in 0..360_000 {
-            let degrees = f64::from(millidegrees) / 1000.0;
-            let formatted = format_ra(Angle::from_degrees(degrees), style);
-            if out_of_domain(&formatted) {
-                ra_offenders.push((degrees, formatted));
-            }
-        }
+/// Degrees for display unit `k` (one unit = `unit_degrees`), shifted by `shift`
+/// units. Shifts of `-0.5 * 10^-places` sit exactly on a rounding carry.
+fn near_boundary(k: u32, unit_degrees: f64, places: u8, jitter: i8) -> f64 {
+    let half_place = 0.5 * 10f64.powi(-i32::from(places));
+    (f64::from(k) - half_place + f64::from(jitter) * 1e-9) * unit_degrees
+}
 
-        let mut dec_offenders = Vec::new();
-        for millidegrees in -90_000..=90_000 {
-            let degrees = f64::from(millidegrees) / 1000.0;
-            let formatted = format_dec(Angle::from_degrees(degrees), style);
-            if out_of_domain(&formatted) {
-                dec_offenders.push((degrees, formatted));
-            }
-        }
+/// Field values of `hh:mm:ss[.sss]`, sign stripped: (leading, minutes, seconds).
+fn fields(formatted: &str) -> (u32, u32, f64) {
+    let mut parts = formatted.trim_start_matches(['+', '-']).split(':');
+    let lead = parts
+        .next()
+        .expect("leading field")
+        .parse()
+        .expect("integer leading field");
+    let minutes = parts
+        .next()
+        .expect("minutes field")
+        .parse()
+        .expect("integer minutes field");
+    let seconds = parts
+        .next()
+        .expect("seconds field")
+        .parse()
+        .expect("numeric seconds field");
+    (lead, minutes, seconds)
+}
 
-        assert!(
-            ra_offenders.is_empty() && dec_offenders.is_empty(),
-            "seconds_places {places}: {} RA and {} Dec values formatted outside the \
-             sexagesimal domain; first RA {:?}, first Dec {:?}",
-            ra_offenders.len(),
-            dec_offenders.len(),
-            ra_offenders.first(),
-            dec_offenders.first(),
-        );
+proptest! {
+    /// RA: hours < 24, minutes < 60, seconds < 60 for any value, including
+    /// values within float noise of a rounding carry.
+    #[test]
+    fn ra_fields_stay_in_the_sexagesimal_domain(
+        places in prop_oneof![Just(0u8), Just(2u8), Just(5u8)],
+        millidegrees in 0u32..360_000,
+        k in 1u32..=86_400,
+        jitter in -3i8..=3,
+        on_boundary in any::<bool>(),
+    ) {
+        let degrees = if on_boundary {
+            near_boundary(k, 15.0 / 3600.0, places, jitter)
+        } else {
+            f64::from(millidegrees) / 1000.0
+        };
+        let formatted = format_ra(Angle::from_degrees(degrees), style(places));
+        let (h, m, s) = fields(&formatted);
+        prop_assert!(h < 24 && m < 60 && s < 60.0, "{degrees} -> {formatted}");
+    }
+
+    /// Dec: degrees <= 90, minutes < 60, seconds < 60 over [-90, 90], with the
+    /// same carry-boundary coverage.
+    #[test]
+    fn dec_fields_stay_in_the_sexagesimal_domain(
+        places in prop_oneof![Just(0u8), Just(2u8), Just(5u8)],
+        millidegrees in -90_000i32..=90_000,
+        k in 1u32..=324_000,
+        jitter in -3i8..=3,
+        negative in any::<bool>(),
+        on_boundary in any::<bool>(),
+    ) {
+        let degrees = if on_boundary {
+            let magnitude = near_boundary(k, 1.0 / 3600.0, places, jitter);
+            if negative { -magnitude } else { magnitude }
+        } else {
+            f64::from(millidegrees) / 1000.0
+        };
+        let formatted = format_dec(Angle::from_degrees(degrees), style(places));
+        let (d, m, s) = fields(&formatted);
+        prop_assert!(d <= 90 && m < 60 && s < 60.0, "{degrees} -> {formatted}");
     }
 }

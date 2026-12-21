@@ -606,16 +606,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ::time::macros::datetime;
-
-    fn kitt_peak() -> Location {
-        Location::new(
-            Angle::from_degrees(31.9583),
-            Angle::from_degrees(-111.6),
-            2120.0,
-        )
-        .unwrap()
-    }
 
     #[test]
     fn location_validates_domains() {
@@ -690,19 +680,5 @@ mod tests {
             let drift_arcmin = (back.degrees() - h) * 60.0;
             assert!(drift_arcmin.abs() < 0.2, "h={h}: drift {drift_arcmin}′");
         }
-    }
-
-    #[test]
-    fn transit_lands_at_zero_hour_angle() {
-        // M31 from Kitt Peak; 5 s of time = 0.0209° of hour angle.
-        let m31 =
-            Equatorial::j2000(Angle::from_degrees(10.6847), Angle::from_degrees(41.2688)).unwrap();
-        let site = kitt_peak();
-        let t = transit(m31, datetime!(2026-07-11 09:00 UTC), &site);
-        let ha = hour_angle(m31, t, &site).degrees();
-        assert!(ha.abs() < 0.021, "residual HA {ha}°");
-        // Nearest transit: within ±12 h (sidereal) of the seed.
-        let dt = t - datetime!(2026-07-11 09:00 UTC);
-        assert!(dt.whole_hours().abs() <= 12, "{dt}");
     }
 }

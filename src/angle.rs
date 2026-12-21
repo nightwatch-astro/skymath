@@ -192,6 +192,10 @@ impl Angle {
         if d < 0.0 {
             d += 360.0;
         }
+        // A tiny negative input rounds `d + 360.0` up to exactly 360.0.
+        if d >= 360.0 {
+            d = 0.0;
+        }
         Self::from_degrees(d)
     }
     /// Return an equivalent angle wrapped into `(-180, 180]` degrees.
@@ -529,7 +533,8 @@ impl Default for SexaStyle {
 /// not domain-checked — wrap/validate at the type that embeds it.
 ///
 /// # Errors
-/// [`Error::ParseCoord`] on malformed input (any mode).
+/// [`Error::ParseCoord`] on malformed input (any mode), or when converting the
+/// hours to degrees overflows `f64`.
 ///
 /// ```
 /// use skymath::{parse_ra, ParseMode};
@@ -540,7 +545,14 @@ impl Default for SexaStyle {
 /// ```
 pub fn parse_ra(s: &str, mode: ParseMode) -> Result<Angle> {
     if looks_sexagesimal(s) {
-        Ok(Angle::from_hours(parse_sexagesimal(s, mode)?))
+        let ra = Angle::from_hours(parse_sexagesimal(s, mode)?);
+        if ra.degrees().is_finite() {
+            Ok(ra)
+        } else {
+            Err(Error::ParseCoord(format!(
+                "right ascension overflows when converted to degrees: {s:?}"
+            )))
+        }
     } else {
         decimal_fallback(s, mode).map(Angle::from_degrees)
     }
@@ -772,58 +784,6 @@ mod tests {
     }
 
     #[test]
-    fn angle_conversions() {
-        let a = Angle::from_degrees(90.0);
-        assert!(approx(a.radians(), PI / 2.0, 1e-12));
-        assert!(approx(a.arcminutes(), 5400.0, 1e-6));
-        assert!(approx(a.arcseconds(), 324_000.0, 1e-3));
-        assert!(approx(Angle::from_hours(1.0).degrees(), 15.0, 1e-12));
-        assert!(approx(Angle::from_arcminutes(60.0).degrees(), 1.0, 1e-12));
-        assert!(approx(Angle::from_arcseconds(3600.0).degrees(), 1.0, 1e-12));
-    }
-
-    #[test]
-    fn angle_normalization() {
-        assert!(approx(
-            Angle::from_degrees(370.0).normalized_0_360().degrees(),
-            10.0,
-            1e-9
-        ));
-        assert!(approx(
-            Angle::from_degrees(-10.0).normalized_0_360().degrees(),
-            350.0,
-            1e-9
-        ));
-        assert!(approx(
-            Angle::from_degrees(350.0).normalized_pm_180().degrees(),
-            -10.0,
-            1e-9
-        ));
-        assert!(approx(
-            Angle::from_hours(25.0).normalized_hours().hours(),
-            1.0,
-            1e-9
-        ));
-    }
-
-    #[test]
-    fn angle_ops() {
-        let s = Angle::from_degrees(10.0) + Angle::from_degrees(5.0);
-        assert!(approx(s.degrees(), 15.0, 1e-12));
-        assert!(approx(
-            (Angle::from_degrees(10.0) * 3.0).degrees(),
-            30.0,
-            1e-12
-        ));
-        assert!(approx(
-            (Angle::from_degrees(10.0) / 2.0).degrees(),
-            5.0,
-            1e-12
-        ));
-        assert!(approx((-Angle::from_degrees(10.0)).degrees(), -10.0, 1e-12));
-    }
-
-    #[test]
     fn lenient_accepts_partial_fields() {
         assert!(approx(
             parse_ra("10 30", ParseMode::Lenient).unwrap().hours(),
@@ -871,15 +831,28 @@ mod tests {
     }
 
     #[test]
-    fn format_carries_rounding() {
-        // 59.9996″ at 2 decimals must roll into the next minute, never ":60".
-        let a = Angle::from_degrees(10.0 + 59.0 / 60.0 + 59.9996 / 3600.0);
-        let s = format_dec(a, SexaStyle::default());
-        assert_eq!(s, "+11:00:00.00");
-        // RA carry across 24h wraps to zero.
+    fn parse_ra_rejects_hours_to_degrees_overflow() {
+        // 1e308 hours is finite, but 15 x 1e308 degrees is not.
+        for mode in [ParseMode::Strict, ParseMode::Lenient] {
+            assert!(matches!(
+                parse_ra("1e308:00:00", mode),
+                Err(Error::ParseCoord(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn tiny_negative_angle_wraps_below_the_range_end() {
+        let tiny = Angle::from_degrees(-1e-15);
+        assert!(tiny.normalized_0_360().degrees() < 360.0);
+        assert!(tiny.normalized_hours().hours() < 24.0);
+        assert!(tiny.normalized_pm_180().degrees() <= 180.0);
+    }
+
+    #[test]
+    fn format_ra_carry_across_24h_wraps_to_zero() {
         let ra = Angle::from_hours(23.0 + 59.0 / 60.0 + 59.9996 / 3600.0);
-        let r = format_ra(ra, SexaStyle::default());
-        assert_eq!(r, "00:00:00.00");
+        assert_eq!(format_ra(ra, SexaStyle::default()), "00:00:00.00");
     }
 
     #[test]
@@ -1004,26 +977,6 @@ mod tests {
         assert!((d(350.0, 10.0) - 20.0).abs() < 1e-9); // across the 0°/360° seam
         assert!(d(42.0, 42.0).abs() < 1e-9);
         assert!((d(-10.0, 10.0) - 20.0).abs() < 1e-9); // unnormalized inputs
-    }
-
-    #[test]
-    fn axial_distance_bounded_symmetric_and_flip_invariant() {
-        let mut deg = 0.0;
-        while deg < 720.0 {
-            let mut other = 0.0;
-            while other < 720.0 {
-                let a = Angle::from_degrees(deg);
-                let b = Angle::from_degrees(other);
-                let d = axial_distance(a, b).degrees();
-                assert!((0.0..=90.0 + 1e-9).contains(&d));
-                assert!((d - axial_distance(b, a).degrees()).abs() < 1e-9);
-                // Flipping either input by a half turn names the same axis.
-                let flipped = axial_distance(a + Angle::from_degrees(180.0), b).degrees();
-                assert!((d - flipped).abs() < 1e-9);
-                other += 7.3;
-            }
-            deg += 7.3;
-        }
     }
 
     #[test]

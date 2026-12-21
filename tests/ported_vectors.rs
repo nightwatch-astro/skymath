@@ -2,99 +2,68 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Vectors exercising the alt-azimuth transform ported from `gaker/astro-math`
-//! 0.2.1 (`src/tests/transforms.rs`, see NOTICE) — SC-003.
+//! Robustness property for the alt-azimuth transform. The cases were ported
+//! from `gaker/astro-math` 0.2.1 (`src/tests/transforms.rs`, see NOTICE) — SC-003 — and are now two properties.
+//! Its Vega/Kitt Peak numeric vector lives in `tests/astropy_vectors.rs`.
 //!
-//! Each block cites the donor test it was lifted from. Provenance correction:
-//! the donor's Kitt Peak numbers claimed AstroPy verification but were in fact
-//! its own unprecessed geometric output (AstroPy disagrees by ~10′ because the
-//! donor compared J2000 RA against of-date sidereal time). The expected values
-//! below are genuine AstroPy 8.0.1 outputs (pressure=0), regenerable with
-//! `scripts/gen_astropy_vectors.py`; skymath matches them because its observer
-//! functions precess to the epoch of date internally.
+//! The donor cases (west-of-meridian azimuth wrap, polar observer, horizon
+//! geometry that can push cos(az) past ±1) all assert finite, in-range output.
+//! Provenance correction: the donor's Kitt Peak numbers claimed AstroPy
+//! verification but were its own unprecessed geometric output (AstroPy
+//! disagrees by ~10′ because the donor compared J2000 RA against of-date
+//! sidereal time). The genuine AstroPy 8.0.1 values are pinned in
+//! `tests/astropy_vectors.rs` (regenerable with `scripts/gen_astropy_vectors.py`).
 
-use skymath::{alt_az, Angle, Equatorial, Location};
+use proptest::prelude::*;
+use skymath::{alt_az, hour_angle, Angle, Equatorial, Location};
 use time::macros::datetime;
+use time::Duration;
 
-fn eq(ra: f64, dec: f64) -> Equatorial {
-    Equatorial::j2000(Angle::from_degrees(ra), Angle::from_degrees(dec)).unwrap()
-}
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
 
-fn site(lat: f64, lon: f64, elev: f64) -> Location {
-    Location::new(Angle::from_degrees(lat), Angle::from_degrees(lon), elev).unwrap()
-}
-
-#[test]
-fn vega_from_kitt_peak_matches_astropy() {
-    // Case from astro-math `test_ra_dec_to_alt_az_astropy_crosscheck`: Vega
-    // (α Lyr) from Kitt Peak, 2024-08-04T06:00 UTC. Expected values are
-    // AstroPy 8.0.1 (AltAz, pressure=0): alt 77.906675°, az 307.877201°.
-    // Tolerance 1′ on altitude (the SC-003 public claim; AstroPy's apparent
-    // place adds nutation ~17″ + aberration ~20″ we don't model) and the
-    // zenith-amplified equivalent on azimuth (1′ / cos 78° ≈ 0.08°).
-    let observer = site(31.9583, -111.6, 2120.0);
-    let vega = eq(279.234_734_79, 38.783_688_96);
-    let h = alt_az(vega, datetime!(2024-08-04 06:00 UTC), &observer);
-    assert!(
-        (h.altitude.degrees() - 77.906_675).abs() < 1.0 / 60.0,
-        "alt {}",
-        h.altitude.degrees()
-    );
-    assert!(
-        (h.azimuth.degrees() - 307.877_201).abs() < 0.08,
-        "az {}",
-        h.azimuth.degrees()
-    );
-}
-
-#[test]
-fn azimuth_stays_normalized_west_of_meridian() {
-    // astro-math `test_ra_dec_to_alt_az_negative_azimuth_wrap`.
-    let h = alt_az(
-        eq(180.0, -10.0),
-        datetime!(2024-01-01 12:00 UTC),
-        &site(0.0, 0.0, 0.0),
-    );
-    let az = h.azimuth.degrees();
-    assert!((0.0..360.0).contains(&az), "az {az}");
-}
-
-#[test]
-fn zenith_azimuth_is_a_meridian_side() {
-    // astro-math `test_ra_dec_to_alt_az_zenith_edge_case`: a target at the
-    // observer's latitude transiting through the zenith has a degenerate
-    // azimuth; the convention reports 0° (east side) or 180° (west side).
-    let observer = site(45.0, 0.0, 0.0);
-    let target = eq(0.0, 45.0);
-    let h = alt_az(target, datetime!(2024-03-20 12:00 UTC), &observer);
-    if h.altitude.degrees() > 89.9 {
-        let az = h.azimuth.degrees();
-        assert!(az == 0.0 || az == 180.0, "zenith az {az}");
+    /// For any valid target, site (poles and equator included) and instant,
+    /// `alt_az` returns finite altitude in [-90, 90] and azimuth in [0, 360).
+    #[test]
+    fn alt_az_output_is_finite_and_in_range(
+        ra in 0.0..360.0f64,
+        dec in -90.0..=90.0f64,
+        lat in prop_oneof![-90.0..=90.0f64, 89.0..=90.0f64, -90.0..=-89.0f64, -0.01..=0.01f64],
+        lon in -180.0..=180.0f64,
+        hours in -100_000i64..100_000,
+    ) {
+        let target = Equatorial::j2000(Angle::from_degrees(ra), Angle::from_degrees(dec)).unwrap();
+        let site = Location::new(Angle::from_degrees(lat), Angle::from_degrees(lon), 0.0).unwrap();
+        let at = datetime!(2024-03-20 12:00 UTC) + Duration::hours(hours);
+        let h = alt_az(target, at, &site);
+        let (alt, az) = (h.altitude.degrees(), h.azimuth.degrees());
+        prop_assert!((-90.0..=90.0).contains(&alt), "alt {alt}");
+        prop_assert!((0.0..360.0).contains(&az), "az {az}");
     }
 }
 
-#[test]
-fn polar_observer_stays_in_range() {
-    // astro-math `test_ra_dec_to_alt_az_polar_observer`: Polaris-like target
-    // from 89.9° N must produce in-range values, no NaN, no panic.
-    let h = alt_az(
-        eq(37.954_56, 89.264_11),
-        datetime!(2024-06-21 00:00 UTC),
-        &site(89.9, 0.0, 0.0),
-    );
-    assert!((-90.0..=90.0).contains(&h.altitude.degrees()));
-    assert!((0.0..360.0).contains(&h.azimuth.degrees()));
-}
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
 
-#[test]
-fn horizon_target_survives_acos_domain() {
-    // astro-math `test_ra_dec_to_alt_az_numerical_stability`: an
-    // equator-observer horizon geometry that can push cos(az) past ±1.
-    let h = alt_az(
-        eq(90.0, 0.0),
-        datetime!(2024-03-20 06:00 UTC),
-        &site(0.0, 0.0, 0.0),
-    );
-    assert!((-90.0..=90.0).contains(&h.altitude.degrees()));
-    assert!((0.0..360.0).contains(&h.azimuth.degrees()));
+    /// At exactly +/-90 degrees latitude the azimuth is degenerate and
+    /// reported as the meridian side: 180 when the target is west of the
+    /// meridian (positive hour angle), 0 when east. `hour_angle` precesses the
+    /// target itself, so the check reads the same hour angle `alt_az` uses.
+    #[test]
+    fn polar_site_azimuth_is_the_meridian_side(
+        ra in 0.0..360.0f64,
+        dec in -80.0..=80.0f64,
+        north in any::<bool>(),
+        lon in -180.0..=180.0f64,
+        hours in -1_000i64..1_000,
+    ) {
+        let target = Equatorial::j2000(Angle::from_degrees(ra), Angle::from_degrees(dec)).unwrap();
+        let lat = if north { 90.0 } else { -90.0 };
+        let site = Location::new(Angle::from_degrees(lat), Angle::from_degrees(lon), 0.0).unwrap();
+        let at = datetime!(2024-03-20 12:00 UTC) + Duration::hours(hours);
+        let ha = hour_angle(target, at, &site).radians();
+        let az = alt_az(target, at, &site).azimuth.degrees();
+        let expected = if ha.sin() > 0.0 { 180.0 } else { 0.0 };
+        prop_assert_eq!(az, expected, "ha {} deg", ha.to_degrees());
+    }
 }

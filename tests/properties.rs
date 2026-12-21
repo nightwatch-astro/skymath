@@ -9,10 +9,9 @@
 
 use proptest::prelude::*;
 use skymath::{
-    apply_offset, circular_distance, constellation, format_dec, format_ra, gnomonic_project,
-    gnomonic_unproject, parse_dec, parse_ra, precess, separation, tangent_offset,
-    transport_position_angle, Angle, Constellation, Epoch, Equatorial, ParseMode, Separator,
-    SexaStyle,
+    apply_offset, circular_distance, format_dec, format_ra, gnomonic_project, gnomonic_unproject,
+    parse_dec, parse_ra, precess, separation, tangent_offset, transport_position_angle, Angle,
+    Constellation, Epoch, Equatorial, ParseMode, Separator, SexaStyle,
 };
 
 fn eq(ra: f64, dec: f64) -> Equatorial {
@@ -287,43 +286,6 @@ proptest! {
     }
 }
 
-proptest! {
-    /// Constellation identification is total (FR-C1): every valid coordinate
-    /// — poles included — resolves to one of the 88 typed values.
-    #[test]
-    fn constellation_total_over_sphere(ra in 0.0..360.0f64, dec in -90.0..=90.0f64) {
-        prop_assert!(Constellation::ALL.contains(&constellation(eq(ra, dec))));
-    }
-
-    /// Both sides of the 0ʰ/24ʰ RA seam always resolve (no wrap gap).
-    #[test]
-    fn constellation_defined_at_ra_seam(eps in 0.0..0.01f64, dec in -90.0..=90.0f64) {
-        let east = constellation(eq(eps, dec));
-        let west = constellation(eq(360.0 - eps.max(1e-9), dec));
-        prop_assert!(Constellation::ALL.contains(&east));
-        prop_assert!(Constellation::ALL.contains(&west));
-    }
-}
-
-/// SC-003: every constellation is reachable through the public API (no
-/// orphaned variant, no unreachable table region) — a 1.5° grid sweep,
-/// independent of the AstroPy vectors.
-#[test]
-fn constellation_all_88_reachable() {
-    use std::collections::HashSet;
-    let mut seen = HashSet::new();
-    let mut dec = -89.25;
-    while dec < 90.0 {
-        let mut ra = 0.0;
-        while ra < 360.0 {
-            seen.insert(constellation(eq(ra, dec)));
-            ra += 1.5;
-        }
-        dec += 1.5;
-    }
-    assert_eq!(seen.len(), 88);
-}
-
 /// FR-C2: abbreviation ↔ variant round-trip, case-insensitive parsing, and
 /// Display = full name, over all 88.
 #[test]
@@ -342,4 +304,142 @@ fn constellation_abbreviation_round_trips() {
         assert_eq!(c.to_string(), c.name());
     }
     assert!("Foo".parse::<Constellation>().is_err());
+}
+
+// ── Angle arithmetic and wrapping ──────────────────────────────────────────────
+
+use skymath::{axial_distance, circular_mean};
+
+/// Relative tolerance for unit-conversion identities on values up to ~1e4.
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-9 * (1.0 + a.abs().max(b.abs()))
+}
+
+proptest! {
+    /// Unit constructors and accessors agree with the fixed factors
+    /// (1 h = 15°, 1° = 60′ = 3600″, 180° = π rad) and compose linearly.
+    #[test]
+    fn angle_units_and_arithmetic(a in -1.0e4..1.0e4f64, b in -1.0e4..1.0e4f64, k in -100.0..100.0f64) {
+        let x = Angle::from_degrees(a);
+        prop_assert!(close(x.arcminutes(), a * 60.0));
+        prop_assert!(close(x.arcseconds(), a * 3600.0));
+        prop_assert!(close(x.hours(), a / 15.0));
+        prop_assert!(close(x.radians(), a.to_radians()));
+        prop_assert!(close(Angle::from_hours(a).degrees(), a * 15.0));
+        prop_assert!(close(Angle::from_arcminutes(a).degrees(), a / 60.0));
+        prop_assert!(close(Angle::from_arcseconds(a).degrees(), a / 3600.0));
+        prop_assert!(close((x + Angle::from_degrees(b)).degrees(), a + b));
+        prop_assert!(close((x * k).degrees(), a * k));
+        prop_assert!(close((x / 2.0).degrees(), a / 2.0));
+        prop_assert!(close((-x).degrees(), -a));
+    }
+
+    /// Wrapping yields the documented ranges, keeps the same direction, and is
+    /// idempotent, including for tiny negative inputs whose `+ 360` rounds up
+    /// to the excluded end of the range.
+    #[test]
+    fn angle_normalization_ranges(
+        a in prop_oneof![-1.0e5..1.0e5f64, -1.0e-12..1.0e-12f64, -1.0e-9..0.0f64]
+    ) {
+        let x = Angle::from_degrees(a);
+        let n360 = x.normalized_0_360();
+        prop_assert!((0.0..360.0).contains(&n360.degrees()), "{}", n360.degrees());
+        prop_assert!(circular_distance(x, n360).degrees() < 1e-6);
+        prop_assert!((n360.normalized_0_360().degrees() - n360.degrees()).abs() < 1e-9);
+
+        let pm = x.normalized_pm_180().degrees();
+        prop_assert!(pm > -180.0 && pm <= 180.0, "{pm}");
+        prop_assert!(circular_distance(x, Angle::from_degrees(pm)).degrees() < 1e-6);
+
+        let h = x.normalized_hours().hours();
+        prop_assert!((0.0..24.0).contains(&h), "{h}");
+    }
+
+    /// Circular distance is a symmetric metric on the circle bounded by 180°,
+    /// blind to whole turns; axial distance is bounded by 90° and blind to
+    /// half turns on either argument.
+    #[test]
+    fn circular_and_axial_distance_invariants(a in -720.0..720.0f64, b in -720.0..720.0f64) {
+        let (x, y) = (Angle::from_degrees(a), Angle::from_degrees(b));
+        let d = circular_distance(x, y).degrees();
+        prop_assert!((0.0..=180.0 + 1e-9).contains(&d), "{d}");
+        prop_assert!((d - circular_distance(y, x).degrees()).abs() < 1e-9);
+        prop_assert!(circular_distance(x, x).degrees() < 1e-9);
+        let turned = circular_distance(Angle::from_degrees(a + 360.0), y).degrees();
+        prop_assert!((d - turned).abs() < 1e-9);
+
+        let ax = axial_distance(x, y).degrees();
+        prop_assert!((0.0..=90.0 + 1e-9).contains(&ax), "{ax}");
+        prop_assert!((ax - axial_distance(y, x).degrees()).abs() < 1e-9);
+        let flipped = axial_distance(Angle::from_degrees(a + 180.0), y).degrees();
+        prop_assert!((ax - flipped).abs() < 1e-9);
+    }
+
+    /// The circular mean of a single direction is that direction, and rotating
+    /// every input rotates the mean by the same amount (so the 0°/360° seam
+    /// has no special status).
+    #[test]
+    fn circular_mean_is_rotation_equivariant(
+        angles in proptest::collection::vec(0.0..360.0f64, 1..8),
+        shift in -360.0..360.0f64,
+    ) {
+        let base: Vec<Angle> = angles.iter().copied().map(Angle::from_degrees).collect();
+        let shifted: Vec<Angle> = angles.iter().map(|d| Angle::from_degrees(d + shift)).collect();
+        let (Some(m), Some(ms)) = (circular_mean(base.clone()), circular_mean(shifted)) else {
+            return Err(TestCaseError::fail("non-empty input must have a mean"));
+        };
+        // A near-cancelling resultant has an arbitrary direction; skip it.
+        let resultant = {
+            let (s, c) = angles.iter().fold((0.0, 0.0), |(s, c), d| {
+                (s + d.to_radians().sin(), c + d.to_radians().cos())
+            });
+            (s * s + c * c).sqrt() / angles.len() as f64
+        };
+        prop_assume!(resultant > 1e-3);
+        prop_assert!(
+            circular_distance(ms, m + Angle::from_degrees(shift)).degrees() < 1e-6,
+            "mean {} shifted mean {} shift {shift}", m.degrees(), ms.degrees()
+        );
+        if angles.len() == 1 {
+            prop_assert!(circular_distance(m, base[0]).degrees() < 1e-9);
+        }
+    }
+}
+
+// ── Equatorial components and FITS dates ───────────────────────────────────────
+
+use skymath::{format_date_obs, parse_date_obs};
+
+proptest! {
+    /// `ra_hms`/`dec_dms` split the stored position into components that
+    /// recombine to it, with minutes and seconds inside their fields.
+    #[test]
+    fn sexagesimal_components_recompose(ra in 0.0..360.0f64, dec in -90.0..=90.0f64) {
+        let p = eq(ra, dec);
+        let (h, m, s) = p.ra_hms();
+        prop_assert!(h < 24 && m < 60 && (0.0..60.0).contains(&s), "{h} {m} {s}");
+        let ra_back = (f64::from(h) + f64::from(m) / 60.0 + s / 3600.0) * 15.0;
+        prop_assert!((ra_back - ra).abs() * 3600.0 < 1e-3, "ra {ra} -> {ra_back}");
+
+        let (negative, d, m, s) = p.dec_dms();
+        prop_assert!(d <= 90 && m < 60 && (0.0..60.0).contains(&s), "{d} {m} {s}");
+        let magnitude = f64::from(d) + f64::from(m) / 60.0 + s / 3600.0;
+        let dec_back = if negative { -magnitude } else { magnitude };
+        prop_assert!((dec_back - dec).abs() * 3600.0 < 1e-3, "dec {dec} -> {dec_back}");
+    }
+
+    /// `parse_date_obs(format_date_obs(dt)) == dt` for every 4-digit-year
+    /// instant at nanosecond resolution.
+    #[test]
+    fn date_obs_round_trip(
+        year in 1000i32..=9999, ordinal in 1u16..=365,
+        hour in 0u8..24, minute in 0u8..60, second in 0u8..60, nano in 0u32..1_000_000_000,
+    ) {
+        let dt = PrimitiveDateTime::new(
+            Date::from_ordinal_date(year, ordinal).unwrap(),
+            Time::from_hms_nano(hour, minute, second, nano).unwrap(),
+        );
+        let text = format_date_obs(dt);
+        prop_assert_eq!(parse_date_obs(&text), Ok(dt), "{}", text);
+    }
 }

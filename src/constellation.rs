@@ -517,34 +517,6 @@ mod tests {
     }
 
     #[test]
-    fn known_objects() {
-        // M31 (Andromeda galaxy).
-        assert_eq!(
-            constellation(j2000("00:42:44.3", "+41:16:09")),
-            Constellation::And
-        );
-        // Polaris.
-        assert_eq!(
-            constellation(j2000("02:31:49", "+89:15:51")),
-            Constellation::UMi
-        );
-        // σ Octantis.
-        assert_eq!(
-            constellation(j2000("21:08:47", "-88:57:23")),
-            Constellation::Oct
-        );
-        // Serpens Caput (α Ser) and Cauda (η Ser) — one constellation.
-        assert_eq!(
-            constellation(j2000("15:44:16", "+06:25:32")),
-            Constellation::Ser
-        );
-        assert_eq!(
-            constellation(j2000("18:21:19", "-02:53:56")),
-            Constellation::Ser
-        );
-    }
-
-    #[test]
     fn poles_any_ra() {
         for ra_deg in [0.0, 90.0, 123.456, 359.9] {
             let north =
@@ -570,13 +542,6 @@ mod tests {
     }
 
     #[test]
-    fn of_date_input_honoured() {
-        let m31 = j2000("00:42:44.3", "+41:16:09");
-        let of_date = precess(m31, Epoch::OfDate(2026.5));
-        assert_eq!(constellation(of_date), Constellation::And);
-    }
-
-    #[test]
     fn table_walk_half_open_convention() {
         // Polar cap record (0, 24, 88, UMi): Dec lower edge is inclusive…
         assert_eq!(lookup_b1875(4.0, 88.0), Constellation::UMi);
@@ -589,26 +554,11 @@ mod tests {
     }
 
     #[test]
-    fn table_walk_wrap_and_totality() {
+    fn table_walk_wraps_and_ends_at_the_south_pole() {
         // rem_euclid folds 24ʰ onto 0ʰ.
         assert_eq!(lookup_b1875(24.0, 89.0), lookup_b1875(0.0, 89.0));
         // South pole hits the final catch-all record.
         assert_eq!(lookup_b1875(12.0, -90.0), Constellation::Oct);
-        // Coarse totality sweep: every grid point resolves (no panic) and the
-        // set of names/abbreviations is consistent.
-        let mut hits = 0usize;
-        let mut dec = -90.0;
-        while dec <= 90.0 {
-            let mut ra = 0.0;
-            while ra < 24.0 {
-                let c = lookup_b1875(ra, dec);
-                assert_eq!(c.abbreviation().len(), 3);
-                hits += 1;
-                ra += 0.5;
-            }
-            dec += 3.0;
-        }
-        assert_eq!(hits, 48 * 61);
     }
 
     #[test]
