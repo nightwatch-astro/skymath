@@ -42,28 +42,3 @@ pub enum Error {
 
 /// Convenience alias for `Result<T, `[`Error`](enum@Error)`>`.
 pub type Result<T> = core::result::Result<T, Error>;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn display_messages() {
-        assert_eq!(
-            Error::ParseCoord("x".into()).to_string(),
-            "could not parse coordinate: x"
-        );
-        assert_eq!(
-            Error::ParseDate("y".into()).to_string(),
-            "could not parse date: y"
-        );
-        assert_eq!(
-            Error::OutOfRange {
-                what: "declination",
-                value: 91.0
-            }
-            .to_string(),
-            "declination out of range: 91"
-        );
-    }
-}

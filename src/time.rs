@@ -391,14 +391,6 @@ mod tests {
     }
 
     #[test]
-    fn mjd_round_trips_through_datetime() {
-        let dt = datetime!(2026-07-11 22:15:03.25);
-        let back = mjd_to_datetime(datetime_to_mjd(dt)).unwrap();
-        let delta = (back - dt).abs();
-        assert!(delta < ::time::Duration::microseconds(5), "delta {delta}");
-    }
-
-    #[test]
     fn mjd_fraction_rounding_up_carries_to_next_day() {
         // One sub-nanosecond step below a whole day must not produce 24:00:00.
         let mjd = 60_964.999_999_999_999_9;

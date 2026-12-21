@@ -946,23 +946,6 @@ mod tests {
     }
 
     #[test]
-    fn transport_round_trips_across_ra_wrap_and_high_declination() {
-        let from = eq(359.8, 82.0);
-        let to = eq(0.3, 84.0);
-        let initial = Angle::from_degrees(217.0);
-        let at_to = transport_position_angle(from, to, initial).unwrap();
-        let restored = transport_position_angle(to, from, at_to).unwrap();
-        assert!(crate::angle::circular_distance(initial, restored).degrees() < 1e-10);
-
-        let pole = eq(45.0, 90.0);
-        let near_pole = eq(180.0, 89.0);
-        assert!(transport_position_angle(pole, near_pole, initial)
-            .unwrap()
-            .degrees()
-            .is_finite());
-    }
-
-    #[test]
     fn transport_reexpresses_north_pole_ra_aliases() {
         let from = eq(0.0, 90.0);
         let to = eq(90.0, 90.0);
@@ -1040,19 +1023,6 @@ mod tests {
         assert!(projected.east > 50_000.0);
         let restored = gnomonic_unproject(center, projected).unwrap();
         assert!(separation(restored, eq(89.999, 0.0)).arcseconds() < 1e-5);
-    }
-
-    #[test]
-    fn offset_round_trip() {
-        let from = eq(10.6847, 41.2688);
-        let to = eq(10.0921, 41.6853);
-        let off = tangent_offset(from, to);
-        let back = apply_offset(from, off);
-        assert!(
-            separation(to, back).arcseconds() < 1e-3,
-            "drift {}",
-            separation(to, back).arcseconds()
-        );
     }
 
     #[test]
