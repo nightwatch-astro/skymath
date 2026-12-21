@@ -43,8 +43,10 @@ jobs:
       # The one place fmt and Clippy run in CI: the rust job below only tests and builds docs.
       clippy-features: all
 
-  # Stays local: the shared test.yml runs nextest with --locked, and this job also checks
-  # rustdoc. It runs on Linux only; the Windows and macOS legs are the heavy tier (heavy.yml).
+  # Stays local: test.yml cannot also build rustdoc. It runs on Linux only; the Windows and macOS
+  # legs are the heavy tier (heavy.yml). Tests run through actions/test (nextest, one shard,
+  # all features, doctests, JUnit artifact). Routing is best-effort; this is a public repo on
+  # ubuntu-latest.
   rust:
     name: test · docs
     needs: plan
@@ -78,9 +80,19 @@ jobs:
       - uses: sjors-agentic/ci-workflows/actions/setup-ci@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
         with:
           install: none
+          cargo-tools: cargo-nextest
 
+      # tests/fuzz_parsers.rs is randomized Bolero fuzzing: it never runs on a pull request
+      # (the filter drops that binary there). The merge queue, main and dispatch run every test, and
+      # the nightly fuzz job fuzzes it (nightly.yml).
       - name: Test
-        run: cargo test --all-features
+        uses: sjors-agentic/ci-workflows/actions/test@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
+        with:
+          runner: nextest
+          features: all-features
+          doctests: true
+          junit: artifact
+          args: ${{ github.event_name == 'pull_request' && '-E !binary(fuzz_parsers)' || '' }}
 
       - name: Docs
         run: cargo doc --no-deps
