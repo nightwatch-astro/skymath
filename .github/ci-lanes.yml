@@ -1,24 +1,37 @@
 lanes:
   lint: {tier: pr, events: [pull_request]}
-  # Tests and rustdoc. On a PR it runs only when a path the crate builds or tests from changed.
+  # Tests and rustdoc. On a PR it runs unless every changed path is a known non-input: the list
+  # starts with `**`, so an unmapped path (a new build.rs, .cargo/config.toml, tests/data/*, a file
+  # an include_str! pulls in) runs the lane. A later glob wins, so the re-includes follow the excludes.
   # README.md and docs/guide.md compile into the crate docs (src/lib.rs include_str!), so they count.
   # The merge queue, pushes, nightly and dispatch force it (force: below), so main is tested in full.
   rust:
     jobs: 1
     paths:
-      - "src/**"
-      - "tests/**"
-      - "benches/**"
-      - "examples/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "rust-toolchain.toml"
-      - ".cargo/**"
-      - ".config/**"
-      - "README.md"
+      - "**"
+      - "!.agents/**"
+      - "!.beads/**"
+      - "!.claude/**"
+      - "!.codex/**"
+      - "!.pi/**"
+      - "!.project-setup/**"
+      - "!.specify/**"
+      - "!specs/**"
+      - "!archive/**"
+      - "!assets/**"
+      - "!infrastructure/**"
+      - "!signatures/**"
+      - "!scripts/**"
+      - "!docs/**"
       - "docs/guide.md"
+      - "!.github/**"
       - ".github/ci-lanes.yml"
       - ".github/workflows/ci.yml"
+      - "!CHANGELOG.md"
+      - "!CONTRIBUTING.md"
+      - "!CLA.md"
+      - "!AGENTS.md"
+      - "!.pre-commit-config.yaml"
   # The heavy tier: the Windows and macOS legs. No paths: a heavy lane takes none.
   heavy:
     tier: heavy
