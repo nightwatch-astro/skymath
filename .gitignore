@@ -277,3 +277,4 @@ specs/**/spec-status.md
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+.task/

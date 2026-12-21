@@ -25,7 +25,7 @@ optional `serde` 1 (derives, off by default). Dev-only: `proptest` (property tes
 
 **Testing**: `cargo test` — inline unit tests + integration suites (known values with
 explicit tolerances, ported AstroPy vectors, proptest round-trips, serde feature gate);
-`just verify` = fmt-check + clippy `-D warnings` + tests + doc build
+`task verify` = fmt-check + clippy `-D warnings` + tests
 
 **Target Platform**: platform-independent library; CI on Linux/Windows/macOS
 

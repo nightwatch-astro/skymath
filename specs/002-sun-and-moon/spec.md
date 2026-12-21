@@ -114,6 +114,6 @@ full Moon and half of it at the configured half-width in days.
   pass at the FR tolerances with no Python at test time.
 - **SC-003**: Twilight/moonrise solvers never fabricate instants — polar/never cases are
   typed outcomes (property test across latitudes).
-- **SC-004**: Full gate green (`just verify`, `cargo test --all-features`,
+- **SC-004**: Full gate green (`task verify`, `cargo test --all-features`,
   `cargo doc --no-deps --all-features` warning-free) with the crate's `missing_docs` lint.
 - **SC-005**: v0.1 API untouched — additive release (0.2.0), no breaking changes.
