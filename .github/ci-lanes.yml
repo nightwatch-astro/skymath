@@ -1,9 +1,10 @@
 lanes:
   lint: {tier: pr, events: [pull_request]}
-  # Tests and rustdoc. On a PR it runs unless every changed path is a known non-input: the list
-  # starts with `**`, so an unmapped path (a new build.rs, .cargo/config.toml, tests/data/*, a file
-  # an include_str! pulls in) runs the lane. A later glob wins, so the re-includes follow the excludes.
-  # README.md and docs/guide.md compile into the crate docs (src/lib.rs include_str!), so they count.
+  # Tests and rustdoc. A pull request that changes only the files below skips this lane. The list
+  # names single files and directories that cargo neither compiles, tests nor reads, so a new or
+  # unknown path, and both sides of a rename, still run the lane. LICENSE, NOTICE, README.md and
+  # docs/guide.md stay in: Cargo.toml has no include or exclude, so the package ships them, and
+  # src/lib.rs compiles README.md and docs/guide.md into the crate docs (include_str!).
   # The merge queue, pushes, nightly and dispatch force it (force: below), so main is tested in full.
   rust:
     jobs: 1
@@ -21,16 +22,19 @@ lanes:
       - "!assets/**"
       - "!infrastructure/**"
       - "!signatures/**"
-      - "!scripts/**"
-      - "!docs/**"
-      - "docs/guide.md"
-      - "!.github/**"
-      - ".github/ci-lanes.yml"
-      - ".github/workflows/ci.yml"
-      - "!CHANGELOG.md"
-      - "!CONTRIBUTING.md"
-      - "!CLA.md"
+      - "!docs/DECISIONS.md"
+      - "!scripts/gen_astropy_vectors.py"
+      - "!scripts/gen_constellation_table.py"
       - "!AGENTS.md"
+      - "!CHANGELOG.md"
+      - "!CLA.md"
+      - "!CONTRIBUTING.md"
+      - "!apm.yml"
+      - "!apm.lock.yaml"
+      - "!opencode.json"
+      - "!.lsp.json"
+      - "!.release-please-manifest.json"
+      - "!release-please-config.json"
       - "!.pre-commit-config.yaml"
   # The heavy tier: the Windows and macOS legs. No paths: a heavy lane takes none.
   heavy:
