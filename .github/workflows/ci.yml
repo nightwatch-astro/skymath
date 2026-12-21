@@ -39,7 +39,9 @@ jobs:
     with:
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
       # The old workflow tested every release PR on all three platforms, so keep rust on them.
-      release-pr-lanes: '["lint","rust"]'
+      # supply-chain stays on too: the heavy tier does not scan the dependencies, and a release
+      # PR that only rewrites the changelog or the manifest would otherwise skip the scan.
+      release-pr-lanes: '["lint","rust","supply-chain"]'
 
   lint:
     needs: plan
