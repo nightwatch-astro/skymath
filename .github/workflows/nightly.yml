@@ -36,6 +36,7 @@ jobs:
     uses: ./.github/workflows/heavy.yml
     permissions:
       contents: read
+      actions: read # heavy.yml's exact-head-fuzz asks for it; it does nothing on a schedule
 
   # The randomized Bolero harnesses of tests/fuzz_parsers.rs never run on a PR. Their committed
   # corpus and crashes replay in every full cargo test and nextest run.

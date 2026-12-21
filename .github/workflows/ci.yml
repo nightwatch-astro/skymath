@@ -134,6 +134,7 @@ jobs:
     uses: ./.github/workflows/heavy.yml
     permissions:
       contents: read
+      actions: read # exact-head-fuzz looks up the fuzz-head run on a release PR's head
 
   ci-gate:
     if: ${{ always() }}
