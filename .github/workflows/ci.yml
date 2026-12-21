@@ -1,4 +1,4 @@
-# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
 #
 # ci-gate is the one check a ruleset should require.
 name: CI
@@ -30,7 +30,9 @@ jobs:
     with:
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
       # The old workflow tested every release PR on all three platforms, so keep rust on them.
-      release-pr-lanes: '["lint","rust"]'
+      # supply-chain stays on too: the heavy tier does not scan the dependencies, and a release
+      # PR that only rewrites the changelog or the manifest would otherwise skip the scan.
+      release-pr-lanes: '["lint","rust","supply-chain"]'
 
   lint:
     needs: plan
@@ -40,11 +42,15 @@ jobs:
       contents: read
     with:
       languages: '["rust"]'
+      # The one place fmt and Clippy run in CI: the rust job below only tests and builds docs.
+      clippy-features: all
 
-  # Stays local: the shared test.yml runs nextest with --locked, and this job also checks
-  # rustdoc. It runs on Linux only; the Windows and macOS legs are the heavy tier (heavy.yml).
+  # Stays local: test.yml cannot also build rustdoc. It runs on Linux only; the Windows and macOS
+  # legs are the heavy tier (heavy.yml). Tests run through actions/test (nextest, one shard,
+  # all features, doctests, JUnit artifact). Routing is best-effort; this is a public repo on
+  # ubuntu-latest.
   rust:
-    name: fmt · clippy · test
+    name: test · docs
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).rust }}
     runs-on: ubuntu-latest
@@ -76,17 +82,19 @@ jobs:
       - uses: sjors-agentic/ci-workflows/actions/setup-ci@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
         with:
           install: none
+          cargo-tools: cargo-nextest
 
-      - name: Format
-        if: ${{ github.event_name == 'pull_request' }}
-        run: cargo fmt --check
-
-      - name: Clippy
-        if: ${{ github.event_name == 'pull_request' }}
-        run: cargo clippy --all-targets --all-features
-
+      # tests/fuzz_parsers.rs is randomized Bolero fuzzing: it never runs on a pull request
+      # (the filter drops that binary there). The merge queue, main and dispatch run every test, and
+      # the nightly fuzz job fuzzes it (nightly.yml).
       - name: Test
-        run: cargo test --all-features
+        uses: sjors-agentic/ci-workflows/actions/test@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
+        with:
+          runner: nextest
+          features: all-features
+          doctests: true
+          junit: artifact
+          args: ${{ github.event_name == 'pull_request' && '-E !binary(fuzz_parsers)' || '' }}
 
       - name: Docs
         run: cargo doc --no-deps
@@ -97,6 +105,12 @@ jobs:
     uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
+    with:
+      # A release PR gets a full audit, not the diff of its changed files: a changelog or manifest
+      # edit would otherwise audit nothing. The dependency review still compares the PR's base and
+      # head. v3.0.0 audits the PR's merge checkout and has no `ref` input, so the exact head is a
+      # central ask; heavy-gate requires this job on a release PR.
+      mode: ${{ (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--') && vars.RELEASE_APP_BOT_LOGIN != '' && github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN) && 'full' || 'auto' }}
 
   security:
     needs: plan
@@ -121,13 +135,20 @@ jobs:
 
   # The heavy tier (docs/test-tiers.md): Windows and macOS. It runs on dispatch, the ci:heavy
   # label and a release PR, and nightly in nightly.yml. Any other run skips it, and ci-gate
-  # accepts the skip. rc-gate reads this job's gate ("heavy / heavy-gate") on a release PR.
+  # accepts the skip. rc-gate reads this job's gate ("heavy / heavy-gate") on a release PR. On a
+  # release PR that gate also waits for the fuzz-head.yml run on the head commit on Linux, Windows
+  # and macOS (actions: read lets it look the run up) and for the supply-chain job. Every heavy run
+  # also checks the crate on its declared rust-version.
   heavy:
-    needs: plan
+    needs: [plan, supply-chain]
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).heavy }}
     uses: ./.github/workflows/heavy.yml
     permissions:
       contents: read
+      actions: read
+    with:
+      # heavy-gate requires this to be success on a release PR, so certification waits for the audit.
+      supply-chain-result: ${{ needs.supply-chain.result }}
 
   ci-gate:
     if: ${{ always() }}

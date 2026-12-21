@@ -1,4 +1,4 @@
-# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in sjors-agentic/ci-workflows.
+# Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
 ---
 name: codspeed
 
@@ -6,6 +6,7 @@ name: codspeed
 # instruments. Report-only: keep it out of every ruleset and every ci-gate need. It never runs
 # on merge_group, which the CodSpeed runner rejects. A push to main records the baseline that
 # pull requests compare with; the run is always the full suite, so the baseline stays complete.
+# Simulation and memory only: no walltime job runs on a PR or in the merge queue. Routing is best-effort.
 on:
   push:
     branches: [main]
@@ -21,7 +22,7 @@ concurrency:
 
 jobs:
   benches:
-    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@457e991bf9830f60a947b665b385bbd8af46a424 # v2.1.0 + #133 merge; re-pin to v3.0.0 on release
+    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@0308ae804508bd405d77868001da64adb1812953 # v3.0.0
     permissions:
       contents: read
       id-token: write

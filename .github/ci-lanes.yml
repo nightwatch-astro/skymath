@@ -1,5 +1,8 @@
 lanes:
   lint: {tier: pr, events: [pull_request]}
+  # Tests and rustdoc. No paths: it runs on every change. Cargo.toml has no include or exclude,
+  # so `cargo package --list --locked` ships every tracked file, and src/lib.rs compiles
+  # README.md and docs/guide.md into the crate docs (include_str!). No file is a safe skip.
   rust:
     jobs: 1
   # The heavy tier: the Windows and macOS legs. No paths: a heavy lane takes none.
@@ -10,3 +13,10 @@ lanes:
   secrets-scan: {}
   pr-title:
     events: [pull_request]
+# merge_group joins the default forced events (push, schedule, workflow_dispatch): the queue
+# runs every lane, whatever the paths say.
+force:
+  merge_group: all
+  push: all
+  schedule: all
+  workflow_dispatch: all
