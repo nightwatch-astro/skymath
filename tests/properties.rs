@@ -352,9 +352,12 @@ proptest! {
     }
 
     /// Wrapping yields the documented ranges, keeps the same direction, and is
-    /// idempotent.
+    /// idempotent, including for tiny negative inputs whose `+ 360` rounds up
+    /// to the excluded end of the range.
     #[test]
-    fn angle_normalization_ranges(a in -1.0e5..1.0e5f64) {
+    fn angle_normalization_ranges(
+        a in prop_oneof![-1.0e5..1.0e5f64, -1.0e-12..1.0e-12f64, -1.0e-9..0.0f64]
+    ) {
         let x = Angle::from_degrees(a);
         let n360 = x.normalized_0_360();
         prop_assert!((0.0..360.0).contains(&n360.degrees()), "{}", n360.degrees());

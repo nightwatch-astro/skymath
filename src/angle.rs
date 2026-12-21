@@ -192,6 +192,10 @@ impl Angle {
         if d < 0.0 {
             d += 360.0;
         }
+        // A tiny negative input rounds `d + 360.0` up to exactly 360.0.
+        if d >= 360.0 {
+            d = 0.0;
+        }
         Self::from_degrees(d)
     }
     /// Return an equivalent angle wrapped into `(-180, 180]` degrees.
@@ -529,7 +533,8 @@ impl Default for SexaStyle {
 /// not domain-checked — wrap/validate at the type that embeds it.
 ///
 /// # Errors
-/// [`Error::ParseCoord`] on malformed input (any mode).
+/// [`Error::ParseCoord`] on malformed input (any mode), or when converting the
+/// hours to degrees overflows `f64`.
 ///
 /// ```
 /// use skymath::{parse_ra, ParseMode};
@@ -540,7 +545,14 @@ impl Default for SexaStyle {
 /// ```
 pub fn parse_ra(s: &str, mode: ParseMode) -> Result<Angle> {
     if looks_sexagesimal(s) {
-        Ok(Angle::from_hours(parse_sexagesimal(s, mode)?))
+        let ra = Angle::from_hours(parse_sexagesimal(s, mode)?);
+        if ra.degrees().is_finite() {
+            Ok(ra)
+        } else {
+            Err(Error::ParseCoord(format!(
+                "right ascension overflows when converted to degrees: {s:?}"
+            )))
+        }
     } else {
         decimal_fallback(s, mode).map(Angle::from_degrees)
     }
@@ -816,6 +828,25 @@ mod tests {
         assert!(approx(d.degrees(), -0.5, 1e-9));
         let formatted = format_dec(d, SexaStyle::default());
         assert!(formatted.starts_with("-00:30"), "{formatted}");
+    }
+
+    #[test]
+    fn parse_ra_rejects_hours_to_degrees_overflow() {
+        // 1e308 hours is finite, but 15 x 1e308 degrees is not.
+        for mode in [ParseMode::Strict, ParseMode::Lenient] {
+            assert!(matches!(
+                parse_ra("1e308:00:00", mode),
+                Err(Error::ParseCoord(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn tiny_negative_angle_wraps_below_the_range_end() {
+        let tiny = Angle::from_degrees(-1e-15);
+        assert!(tiny.normalized_0_360().degrees() < 360.0);
+        assert!(tiny.normalized_hours().hours() < 24.0);
+        assert!(tiny.normalized_pm_180().degrees() <= 180.0);
     }
 
     #[test]
