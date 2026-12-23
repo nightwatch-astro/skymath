@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.0](https://github.com/nightwatch-astro/skymath/compare/v0.7.2...v0.8.0) (2026-12-23)
+
+
+### Features
+
+* Moon age, elongation, phase, rise/set and next_opposition ([#75](https://github.com/nightwatch-astro/skymath/issues/75)) ([6beeebc](https://github.com/nightwatch-astro/skymath/commit/6beeebc5e8f47101a39d02789b23f1e0e5b9b03d))
+* Moon rise/set follows observer height ([#79](https://github.com/nightwatch-astro/skymath/issues/79)) ([ead7ba4](https://github.com/nightwatch-astro/skymath/commit/ead7ba40702cb8f4bf5966f985febdb53a52920d))
+* Moon rise/set threshold follows observer height ([ead7ba4](https://github.com/nightwatch-astro/skymath/commit/ead7ba40702cb8f4bf5966f985febdb53a52920d))
+* observing night by IANA zone (tz feature) ([#77](https://github.com/nightwatch-astro/skymath/issues/77)) ([1853745](https://github.com/nightwatch-astro/skymath/commit/18537451d8511fdba60b7ed8215c4dd41b6ac5fa))
+* observing night by IANA zone behind the tz feature ([1853745](https://github.com/nightwatch-astro/skymath/commit/18537451d8511fdba60b7ed8215c4dd41b6ac5fa))
+* observing night, TAN WCS, rectilinear FOV and field rotation rate ([8dba478](https://github.com/nightwatch-astro/skymath/commit/8dba4781e8edb86b1761e8c29f609627731056b9))
+* observing night, TAN WCS, rectilinear FOV, field rotation rate ([#73](https://github.com/nightwatch-astro/skymath/issues/73)) ([8dba478](https://github.com/nightwatch-astro/skymath/commit/8dba4781e8edb86b1761e8c29f609627731056b9))
+* require Rust 1.100 and drop the macOS CI legs ([#74](https://github.com/nightwatch-astro/skymath/issues/74)) ([7fc9be2](https://github.com/nightwatch-astro/skymath/commit/7fc9be285111963400192a993e9bdda9b627e0a2))
+
 ## [0.7.2](https://github.com/nightwatch-astro/skymath/compare/v0.7.1...v0.7.2) (2026-08-21)
 
 
