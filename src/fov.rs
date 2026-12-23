@@ -11,7 +11,7 @@
 //! 6.7° field and about 1% at 20°. Binning is the caller's: multiply the
 //! pixel size by the binning factor first.
 //!
-//! The arcseconds-per-radian constant is [`ARCSEC_PER_RADIAN`](crate::ARCSEC_PER_RADIAN)
+//! The arcseconds-per-radian constant is [`ARCSEC_PER_RADIAN`]
 //! (206 264.806…), so the familiar `206.265 · pixel_µm / focal_mm` rule of
 //! thumb is `ARCSEC_PER_RADIAN / 1000 · pixel_µm / focal_mm` here.
 
