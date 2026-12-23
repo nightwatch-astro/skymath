@@ -45,8 +45,8 @@ jobs:
       # The one place fmt and Clippy run in CI: the rust job below only tests and builds docs.
       clippy-features: all
 
-  # Stays local: test.yml cannot also build rustdoc. It runs on Linux only; the Windows and macOS
-  # legs are the heavy tier (heavy.yml). Tests run through actions/test (nextest, one shard,
+  # Stays local: test.yml cannot also build rustdoc. It runs on Linux only; the Windows
+  # leg is the heavy tier (heavy.yml). Tests run through actions/test (nextest, one shard,
   # all features, doctests, JUnit artifact). Routing is best-effort; this is a public repo on
   # ubuntu-latest.
   rust:
@@ -158,11 +158,12 @@ jobs:
     uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
     permissions: {}
 
-  # The heavy tier (docs/test-tiers.md): Windows and macOS. It runs on dispatch, the ci:heavy
-  # label and a release PR, and nightly in nightly.yml. Any other run skips it, and ci-gate
-  # accepts the skip. rc-gate reads this job's gate ("heavy / heavy-gate") on a release PR. On a
-  # release PR that gate also waits for the fuzz-head.yml run on the head commit on Linux, Windows
-  # and macOS (actions: read lets it look the run up) and for the supply-chain job. Every heavy run
+  # The heavy tier (docs/test-tiers.md): Windows. It runs on dispatch, the ci:heavy label, a
+  # release PR, the merge queue and a push (ci-lanes.yml force), and nightly in nightly.yml. Any
+  # other pull_request run skips it, and ci-gate accepts the skip. rc-gate reads this job's gate
+  # ("heavy / heavy-gate") on a release PR. On a release PR that gate also waits for the
+  # fuzz-head.yml run on the head commit on Linux and Windows (actions: read lets it look the run
+  # up) and for the supply-chain job. Every heavy run
   # also checks the crate on its declared rust-version.
   heavy:
     needs: [plan, supply-chain]
