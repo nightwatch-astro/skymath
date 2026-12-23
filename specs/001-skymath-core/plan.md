@@ -27,7 +27,7 @@ optional `serde` 1 (derives, off by default). Dev-only: `proptest` (property tes
 explicit tolerances, ported AstroPy vectors, proptest round-trips, serde feature gate);
 `task verify` = fmt-check + clippy `-D warnings` + tests
 
-**Target Platform**: platform-independent library; CI on Linux/Windows
+**Target Platform**: platform-independent library; CI on Linux
 
 **Project Type**: single library crate
 
