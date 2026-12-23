@@ -52,6 +52,8 @@ pub use moon::{
 };
 #[doc(inline)]
 pub use night::{observing_night, observing_night_at_longitude, observing_night_bounds};
+#[cfg(feature = "tz")]
+pub use night::{observing_night_bounds_in_zone, observing_night_in_zone};
 #[doc(inline)]
 pub use observer::{
     airmass, alt_az, altitude_crossings, field_rotation_rate, hour_angle, parallactic_angle,
