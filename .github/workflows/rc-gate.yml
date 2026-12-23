@@ -23,7 +23,7 @@ permissions: {}
 
 jobs:
   rc-gate:
-    uses: sjors-agentic/ci-workflows/.github/workflows/rc-gate.yml@9f86604649a5cad272cb04a3dac973af9d42e1a5 # v3.1.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/rc-gate.yml@eb63735ff426eb8373feadb52f2de828c5398242 # v3.5.2
     permissions:
       contents: read
       pull-requests: read
