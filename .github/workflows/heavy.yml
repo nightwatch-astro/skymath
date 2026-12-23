@@ -1,8 +1,9 @@
 # Managed CI: do not edit job logic here. Change parameters, or the shared workflows in srobroek/ci-workflows.
 #
-# The heavy tier (T3): the minimum-Rust check and the exact-head fuzz certification (the crate has
-# no OS-specific code, so there is no cross-OS leg). It runs on dispatch, the ci:heavy label, the
-# nightly schedule and the release PR. ci-lanes.yml also forces it in the merge queue and on a push.
+# The heavy tier (T3): the full test suite on Linux, the minimum-Rust check and the exact-head fuzz
+# certification (the crate has no OS-specific code, so there is no cross-OS leg). It runs on
+# dispatch, the ci:heavy label, the nightly schedule and the release PR. ci-lanes.yml also forces it
+# in the merge queue and on a push.
 #
 # A pull_request run leaves out the Bolero binary (fuzz_parsers). Nightly and dispatch runs include
 # it. A release PR still certifies it on the exact head: exact-head-fuzz waits for the fuzz-head.yml
@@ -25,6 +26,65 @@ on:
 permissions: {}
 
 jobs:
+  # The unfiltered Rust suite on Linux: every test, the Bolero binary and the doctests, whenever the
+  # heavy tier runs outside a pull_request (nightly, dispatch, the merge queue and a push). A
+  # pull_request run leaves the Bolero binary out. The crate has no OS-specific code, so Linux is
+  # the only platform.
+  full-suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: "-D warnings"
+      # No incremental artifacts (sccache cannot cache them).
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # On a PR, test the head commit: rc-gate compares the head's tree, not the merge commit's.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          components: clippy
+
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@eb63735ff426eb8373feadb52f2de828c5398242 # v3.5.2
+        with:
+          install: none
+          cargo-tools: cargo-nextest
+
+      - name: Clippy
+        if: ${{ github.event_name == 'pull_request' }}
+        run: cargo clippy --all-targets --all-features
+
+      # tests/fuzz_parsers.rs is Bolero fuzzing: a pull request leaves out its binary, release PRs
+      # and ci:heavy PRs included, the same filter the Linux test job uses. Dispatch and the
+      # nightly schedule run every test.
+      - name: Test
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ]; then
+            cargo nextest run --profile ci --all-features -E 'not binary(fuzz_parsers)'
+          else
+            cargo nextest run --profile ci --all-features
+          fi
+
+      # nextest does not run doctests.
+      - name: Doctests
+        run: cargo test --doc --all-features
+
+      - name: Docs
+        run: cargo doc --no-deps
+
   # The declared minimum Rust: a locked, all-features check of the library on the head commit.
   # The toolchain is read from rust-version in Cargo.toml, so the two cannot drift apart. The
   # check leaves out the tests, which build the dev-dependencies.
@@ -86,8 +146,9 @@ jobs:
   # event. fuzz-head.yml runs it on Linux on the head commit when release-please
   # pushes the branch. This job waits for that run and for its successful Linux job, so
   # heavy / heavy-gate (which rc-gate reads) stays pending until it passes and fails when the leg
-  # fails, is missing or never appears. Any other event has nothing to wait for: the
-  # merge queue, a push, a dispatch and nightly run fuzz_parsers themselves.
+  # fails, is missing or never appears. On any other event the job exits successfully without
+  # waiting. The full-suite job runs fuzz_parsers there (the merge queue, a push, a dispatch and
+  # nightly), and nightly.yml adds its randomized fuzz job.
   exact-head-fuzz:
     runs-on: ubuntu-latest
     timeout-minutes: 50
@@ -154,7 +215,7 @@ jobs:
   # A plain job, not a call to ci-gate.yml: rc-gate looks for the job named "heavy / heavy-gate".
   heavy-gate:
     if: ${{ always() }}
-    needs: [msrv, exact-head-fuzz]
+    needs: [full-suite, msrv, exact-head-fuzz]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
