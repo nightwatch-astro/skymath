@@ -125,6 +125,7 @@ offset in internally, so passing local civil time cannot skew results.
 | Feature | Type | Default | Effect |
 |---|---|---|---|
 | `serde` | Cargo feature | off | Derives `Serialize`/`Deserialize` on all public types. |
+| `tz` | Cargo feature | off | Adds `observing_night_in_zone` and `observing_night_bounds_in_zone`: DST-correct observing nights by IANA zone name (pulls in `jiff` with the bundled tz database). |
 
 ## License
 

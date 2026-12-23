@@ -22,6 +22,12 @@
 //!
 //! [`observing_night_bounds`] returns the noon-to-noon interval of a night for
 //! a fixed offset; it is always exactly 24 hours long.
+//!
+//! With the `tz` cargo feature, `observing_night_in_zone` and
+//! `observing_night_bounds_in_zone` take an IANA zone name instead and are
+//! DST-correct: the two nights that meet at a clock change are 23 h and 25 h
+//! long. PlateVault's `planning.rs` `night_of` is the reference for the night
+//! of an instant, and these functions must agree with it.
 
 use time::{Date, Duration, OffsetDateTime, Time, UtcOffset};
 
@@ -106,6 +112,115 @@ pub fn observing_night_bounds(
     let noon = Time::from_hms(12, 0, 0).expect("12:00:00 is a valid time");
     let start = night.with_time(noon).assume_offset(utc_offset);
     (start, start + Duration::days(1))
+}
+
+/// Resolve a bundled IANA zone name (`tz` feature).
+#[cfg(feature = "tz")]
+fn zone(name: &str) -> Result<jiff::tz::TimeZone> {
+    jiff::tz::TimeZone::get(name).map_err(|_| Error::UnknownTimeZone(name.to_owned()))
+}
+
+/// The observing night (named by its starting local date) that contains `at`,
+/// for a site in the IANA zone `zone` (for example `"Europe/Amsterdam"`).
+///
+/// Unlike [`observing_night`], the zone's own offset at the instant `at` is
+/// used, so the caller needs no offset lookup and DST is handled for them.
+/// A frame in the repeated hour of a fall-back change, or after a
+/// spring-forward jump, stays in the evening's night. Requires the `tz`
+/// cargo feature.
+///
+/// PlateVault's `planning.rs` `night_of` is the reference implementation:
+/// this function and `night_of` must return the same date for every instant.
+///
+/// # Errors
+/// [`Error::UnknownTimeZone`] when `zone` is not in the bundled IANA database,
+/// [`Error::OutOfRange`] when `at` is outside the supported timestamp range.
+///
+/// ```
+/// use skymath::observing_night_in_zone;
+/// use time::macros::{date, datetime};
+///
+/// // 00:30 CET on 29 March 2026, the night clocks spring forward.
+/// let at = datetime!(2026-03-28 23:30 UTC);
+/// assert_eq!(observing_night_in_zone(at, "Europe/Amsterdam")?, date!(2026-03-28));
+/// # Ok::<(), skymath::Error>(())
+/// ```
+#[cfg(feature = "tz")]
+pub fn observing_night_in_zone(at: OffsetDateTime, zone_name: &str) -> Result<Date> {
+    let tz = zone(zone_name)?;
+    let ts = jiff::Timestamp::new(at.unix_timestamp(), at.nanosecond() as i32)
+        .map_err(|_| out_of_range(at.unix_timestamp()))?;
+    let local = ts.to_zoned(tz).datetime();
+    let day = if local.hour() < 12 {
+        local
+            .date()
+            .yesterday()
+            .map_err(|_| out_of_range(at.unix_timestamp()))?
+    } else {
+        local.date()
+    };
+    to_time_date(day)
+}
+
+/// The half-open noon-to-noon interval `[start, end)` of `night` in the IANA
+/// zone `zone`. Each end carries the zone's offset in force at that instant,
+/// so `end - start` is 24 h on an ordinary night, 23 h across a spring-forward
+/// and 25 h across a fall-back. Requires the `tz` cargo feature.
+///
+/// Noon that does not exist in the zone (a rare whole-day skip such as
+/// Pacific/Apia, 2011-12-30) moves to the first instant after the gap.
+/// PlateVault's `planning.rs` `night_of` is the reference: for every instant
+/// `t`, `observing_night_in_zone(t, z)` is the `night` whose bounds contain `t`.
+///
+/// # Errors
+/// [`Error::UnknownTimeZone`] when `zone` is not in the bundled IANA database,
+/// [`Error::OutOfRange`] when the night is outside the supported range.
+///
+/// ```
+/// use skymath::observing_night_bounds_in_zone;
+/// use time::{macros::date, Duration};
+///
+/// // The night of 28 March 2026 in Amsterdam spans the spring-forward: 23 h.
+/// let (start, end) = observing_night_bounds_in_zone(date!(2026-03-28), "Europe/Amsterdam")?;
+/// assert_eq!(end - start, Duration::hours(23));
+/// # Ok::<(), skymath::Error>(())
+/// ```
+#[cfg(feature = "tz")]
+pub fn observing_night_bounds_in_zone(
+    night: Date,
+    zone_name: &str,
+) -> Result<(OffsetDateTime, OffsetDateTime)> {
+    let tz = zone(zone_name)?;
+    let bad = || out_of_range(i64::from(night.year()));
+    let next = night.next_day().ok_or_else(bad)?;
+    let noon = |d: Date| -> Result<OffsetDateTime> {
+        let civil =
+            jiff::civil::date(d.year() as i16, d.month() as i8, d.day() as i8).at(12, 0, 0, 0);
+        let z = tz
+            .to_ambiguous_zoned(civil)
+            .compatible()
+            .map_err(|_| bad())?;
+        let offset = UtcOffset::from_whole_seconds(z.offset().seconds()).map_err(|_| bad())?;
+        OffsetDateTime::from_unix_timestamp(z.timestamp().as_second())
+            .map(|t| t.to_offset(offset))
+            .map_err(|_| bad())
+    };
+    Ok((noon(night)?, noon(next)?))
+}
+
+#[cfg(feature = "tz")]
+fn to_time_date(d: jiff::civil::Date) -> Result<Date> {
+    let month = time::Month::try_from(d.month() as u8).map_err(|_| out_of_range(0))?;
+    Date::from_calendar_date(i32::from(d.year()), month, d.day() as u8)
+        .map_err(|_| out_of_range(i64::from(d.year())))
+}
+
+#[cfg(feature = "tz")]
+fn out_of_range(value: i64) -> Error {
+    Error::OutOfRange {
+        what: "observing night",
+        value: value as f64,
+    }
 }
 
 #[cfg(test)]
