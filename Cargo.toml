@@ -2,7 +2,7 @@
 name = "skymath"
 version = "0.7.2"
 edition = "2021"
-rust-version = "1.74"
+rust-version = "1.100"
 license = "MPL-2.0"
 description = "Planning-grade astronomy math for astrophotography tooling: angles, equatorial coordinates, sexagesimal parsing and formatting, angular separation and offsets, precession, MJD/JD/calendar conversions, sidereal time, and observer-local quantities (alt-az, airmass, transit)."
 repository = "https://github.com/nightwatch-astro/skymath"
@@ -20,6 +20,9 @@ all-features = true
 serde = { version = "1.0.228", features = ["derive"], optional = true }
 thiserror = "2.0.18"
 time = { version = "0.3.41", features = ["formatting", "parsing", "macros"] }
+# Same IANA-database choice as PlateVault: the bundled tzdb only, so every
+# platform resolves identical zone rules. Optional, behind the `tz` feature.
+jiff = { version = "0.2.37", default-features = false, features = ["std", "tzdb-bundle-always"], optional = true }
 
 [lib]
 path = "src/lib.rs"
@@ -33,6 +36,8 @@ all = { level = "warn", priority = -1 }
 
 [features]
 serde = ["dep:serde", "time/serde-human-readable"]
+# IANA-zone observing nights (DST-correct noon-to-noon bounds).
+tz = ["dep:jiff"]
 
 [dev-dependencies]
 anyhow = "1.0.103"

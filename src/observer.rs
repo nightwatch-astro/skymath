@@ -385,6 +385,32 @@ pub fn parallactic_angle(target: Equatorial, at: OffsetDateTime, site: &Location
     Angle::from_radians(ha.sin().atan2(lat.tan() * dec.cos() - dec.sin() * ha.cos()))
 }
 
+/// Field rotation rate of an alt-azimuth mount tracking `target`, in degrees
+/// of image rotation per hour of time: the time derivative of the
+/// [`parallactic_angle`], `−ω·cos(lat)·cos(az) / cos(alt)` with `ω` the
+/// sidereal rate (≈15.04 °/h) and `az` measured from north.
+///
+/// Unbounded toward the zenith (non-finite exactly at altitude 90°). An
+/// equatorial mount has no field rotation. Geometric altitude, no refraction.
+///
+/// ```
+/// use skymath::{field_rotation_rate, Equatorial, Location, ParseMode};
+/// use time::macros::datetime;
+///
+/// let site = Location::parse("+52 05 32", "+004 18 27", 6.0)?;
+/// let m31 = Equatorial::parse_j2000("00:42:44.3", "+41:16:09", ParseMode::Strict)?;
+/// let rate = field_rotation_rate(m31, datetime!(2026-12-22 21:00 UTC), &site);
+/// assert!(rate.is_finite());
+/// # Ok::<(), skymath::Error>(())
+/// ```
+#[must_use]
+pub fn field_rotation_rate(target: Equatorial, at: OffsetDateTime, site: &Location) -> f64 {
+    let h = alt_az(target, at, site);
+    let omega = SIDEREAL_RATE_DEG_PER_DAY / 24.0;
+    -omega * site.latitude().radians().cos() * h.azimuth.radians().cos()
+        / h.altitude.radians().cos()
+}
+
 // ── Transit & altitude crossings ───────────────────────────────────────────────
 
 /// The meridian transit of `target` nearest to `near` (upper culmination,
@@ -606,6 +632,32 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn field_rotation_rate_matches_parallactic_angle_derivative() {
+        let site = Location::parse("+52 05 32", "+004 18 27", 6.0).unwrap();
+        let m31 =
+            Equatorial::parse_j2000("00:42:44.3", "+41:16:09", crate::ParseMode::Strict).unwrap();
+        let t0 = time::macros::datetime!(2026-12-22 21:00 UTC);
+        for hours in [0.0, 1.5, 3.0, 5.0] {
+            let t = t0 + Duration::seconds_f64(hours * 3600.0);
+            let dt = Duration::seconds(30);
+            let q1 = parallactic_angle(m31, t - dt, &site).degrees();
+            let q2 = parallactic_angle(m31, t + dt, &site).degrees();
+            let mut d = q2 - q1;
+            if d > 180.0 {
+                d -= 360.0;
+            } else if d < -180.0 {
+                d += 360.0;
+            }
+            let numeric = d / (60.0 / 3600.0);
+            let rate = field_rotation_rate(m31, t, &site);
+            assert!(
+                (rate - numeric).abs() < 0.01 * numeric.abs().max(1.0),
+                "{hours}h: {rate} vs {numeric}"
+            );
+        }
+    }
 
     #[test]
     fn location_validates_domains() {
