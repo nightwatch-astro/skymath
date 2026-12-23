@@ -8,6 +8,10 @@ description = "Planning-grade astronomy math for astrophotography tooling: angle
 repository = "https://github.com/nightwatch-astro/skymath"
 documentation = "https://docs.rs/skymath"
 readme = "README.md"
+# Allowlist: a new dot-directory or tool config can never leak into the crate.
+# Cargo.toml is always packaged. docs/guide.md is pulled into the crate docs
+# by src/lib.rs (include_str!).
+include = ["/src/**", "/docs/guide.md", "/README.md", "/LICENSE", "/NOTICE", "/CHANGELOG.md"]
 keywords = ["astronomy", "astrophotography", "coordinates", "sidereal", "ephemeris"]
 categories = ["science", "mathematics"]
 
