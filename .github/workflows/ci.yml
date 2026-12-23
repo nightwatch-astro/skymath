@@ -24,26 +24,35 @@ concurrency:
 jobs:
   # Decides which lanes run. The lanes are in .github/ci-lanes.yml.
   plan:
-    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/plan.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions:
       contents: read
     with:
       bot-login: ${{ vars.RELEASE_APP_BOT_LOGIN }}
       # The old workflow tested every release PR on all three platforms, so keep rust on them.
-      # supply-chain stays on too: the heavy tier does not scan the dependencies, and a release
+      # static-checks stays on too: the heavy tier does not scan the dependencies, and a release
       # PR that only rewrites the changelog or the manifest would otherwise skip the scan.
-      release-pr-lanes: '["lint","rust","supply-chain"]'
+      release-pr-lanes: '["lint","rust","static-checks"]'
 
   lint:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).lint }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/lint.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions:
       contents: read
     with:
       languages: '["rust"]'
       # The one place fmt and Clippy run in CI: the rust job below only tests and builds docs.
       clippy-features: all
+      # Dead code, unused dependencies, duplication and complexity: warn only (no hygiene-enforce).
+      hygiene: all
+      # Vendored agent tooling and the SpecKit scaffold (managed by APM / spec-kit, copied per
+      # agent): same globs as HYGIENE_EXCLUDE in Taskfile.yml.
+      hygiene-exclude-paths: |-
+        .agents/**
+        .claude/**
+        .codex/**
+        .specify/**
 
   # Stays local: test.yml cannot also build rustdoc. It runs on Linux only (the crate has no
   # OS-specific code, so there is no Windows leg). Tests run through actions/test (nextest, one
@@ -79,7 +88,7 @@ jobs:
 
       # Caches follow sjors-agentic/ci-workflows docs/caching.md: rust-cache on hosted runners.
       # Only trusted runs save.
-      - uses: sjors-agentic/ci-workflows/actions/setup-ci@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+      - uses: sjors-agentic/ci-workflows/actions/setup-ci@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
         with:
           install: none
           cargo-tools: cargo-nextest
@@ -101,7 +110,7 @@ jobs:
           echo "tag=v${version}" >> "$GITHUB_OUTPUT"
       - name: Publish dry run (release workflow)
         if: ${{ github.event_name == 'pull_request' }}
-        uses: sjors-agentic/ci-workflows/actions/publish-crates@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+        uses: sjors-agentic/ci-workflows/actions/publish-crates@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
         env:
           RUSTFLAGS: ""
         with:
@@ -113,7 +122,7 @@ jobs:
       # (the filter drops that binary there). The merge queue, main and dispatch run every test, and
       # the nightly fuzz job fuzzes it (nightly.yml).
       - name: Test
-        uses: sjors-agentic/ci-workflows/actions/test@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+        uses: sjors-agentic/ci-workflows/actions/test@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
         with:
           runner: nextest
           features: all-features
@@ -124,38 +133,26 @@ jobs:
       - name: Docs
         run: cargo doc --no-deps
 
-  supply-chain:
+  # supply-chain, security and secrets-scan as the three parts of one job (static-checks.yml), so the
+  # PR pays for one runner and one setup. Every part keeps the events and lane it had.
+  static-checks:
     needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['supply-chain'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/supply-chain.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['static-checks'] }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions:
       contents: read
+      actions: read
     with:
       # A release PR gets a full audit, not the diff of its changed files: a changelog or manifest
       # edit would otherwise audit nothing. The dependency review still compares the PR's base and
       # head. v3.0.0 audits the PR's merge checkout and has no `ref` input, so the exact head is a
       # central ask; heavy-gate requires this job on a release PR.
-      mode: ${{ (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--') && vars.RELEASE_APP_BOT_LOGIN != '' && github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN) && 'full' || 'auto' }}
-
-  security:
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).security }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/security.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
-    permissions:
-      contents: read
-      actions: read
-
-  secrets-scan:
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['secrets-scan'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/secrets-scan.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
-    permissions:
-      contents: read
+      supply-chain-mode: ${{ (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-please--') && vars.RELEASE_APP_BOT_LOGIN != '' && github.event.pull_request.user.login == vars.RELEASE_APP_BOT_LOGIN) && 'full' || 'auto' }}
 
   pr-title:
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes)['pr-title'] }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions: {}
 
   # The heavy tier (docs/test-tiers.md): the full suite, msrv and exact-head fuzz. It runs on
@@ -164,10 +161,10 @@ jobs:
   # other pull_request run skips it, and ci-gate accepts the skip. rc-gate reads this job's gate
   # ("heavy / heavy-gate") on a release PR. On a release PR that gate also waits for the
   # fuzz-head.yml run on the head commit on Linux (actions: read lets it look the run
-  # up) and for the supply-chain job. Every heavy run
+  # up) and for the static-checks job. Every heavy run
   # also checks the crate on its declared rust-version.
   heavy:
-    needs: [plan, supply-chain]
+    needs: [plan, static-checks]
     if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.lanes).heavy }}
     uses: ./.github/workflows/heavy.yml
     permissions:
@@ -175,12 +172,12 @@ jobs:
       actions: read
     with:
       # heavy-gate requires this to be success on a release PR, so certification waits for the audit.
-      supply-chain-result: ${{ needs.supply-chain.result }}
+      supply-chain-result: ${{ needs.static-checks.result }}
 
   ci-gate:
     if: ${{ always() }}
-    needs: [plan, lint, rust, heavy, supply-chain, security, secrets-scan, pr-title]
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    needs: [plan, lint, rust, heavy, static-checks, pr-title]
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}
