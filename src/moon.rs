@@ -692,6 +692,30 @@ mod tests {
     }
 
     #[test]
+    fn lorentzian_at_age_golden_values() {
+        // Independent numbers (d / (1 + (a / w)^2), rounded to 0.1°) for the
+        // LRGB 120°/14 d and Ha/SII 60°/7 d defaults at five ages: full, 3.7,
+        // 7.4 (quarter), 11.1 and 14.77 d (new).
+        let rows: [(f64, f64, [f64; 5]); 2] = [
+            (120.0, 14.0, [120.0, 112.2, 93.8, 73.7, 56.8]),
+            (60.0, 7.0, [60.0, 46.9, 28.3, 17.1, 11.0]),
+        ];
+        for (full, width, expected) in rows {
+            for (age, want) in [0.0, 3.7, 7.4, 11.1, 14.765_294_5]
+                .into_iter()
+                .zip(expected)
+            {
+                let got = moon_avoidance_lorentzian_at_age(Angle::from_degrees(full), width, age)
+                    .degrees();
+                assert!(
+                    (got - want).abs() < 0.05,
+                    "{full}/{width} at {age} d: {got} vs {want}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn phase_sectors_cover_the_circle_with_inclusive_lower_bounds() {
         let at = |d: f64| MoonPhase::from_elongation(Angle::from_degrees(d));
         assert_eq!(at(0.0), MoonPhase::New);
