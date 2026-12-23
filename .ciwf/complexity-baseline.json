@@ -1,0 +1,13 @@
+{
+  "limit": 15,
+  "functions": {
+    "src/angle.rs::format_sexagesimal": 17,
+    "src/time.rs::parse_date_obs_opt": 17
+  },
+  "grown": [
+    {
+      "reason": "first baseline",
+      "count": 2
+    }
+  ]
+}
