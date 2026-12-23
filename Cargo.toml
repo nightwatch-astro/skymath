@@ -40,7 +40,6 @@ serde = ["dep:serde", "time/serde-human-readable"]
 tz = ["dep:jiff"]
 
 [dev-dependencies]
-anyhow = "1.0.103"
 bolero = "0.13"
 divan = { package = "codspeed-divan-compat", version = "6.2.0" }
 proptest = "1.8.0"
