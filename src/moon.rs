@@ -30,9 +30,29 @@ const J2000_JD: f64 = 2_451_545.0;
 const KM_PER_AU: f64 = 149_597_870.7;
 /// Mean synodic elongation rate of the Moon from the Sun, degrees/day.
 const SYNODIC_RATE_DEG_PER_DAY: f64 = 12.190_749;
-/// Altitude of the Moon's topocentric centre at rise and set: −34′ refraction
-/// and −16′ semi-diameter. See [`moon_rise_set`].
+/// Altitude of the Moon's topocentric centre at rise and set at sea level:
+/// −34′ refraction and −16′ semi-diameter. See [`moon_rise_set`].
 const MOON_RISE_SET_ALTITUDE_DEG: f64 = -0.833_3;
+/// Standard horizontal refraction, degrees (34′), at sea-level air density.
+const HORIZON_REFRACTION_DEG: f64 = 34.0 / 60.0;
+
+/// Air density at `elevation_m` relative to sea level in the ICAO standard
+/// atmosphere (troposphere: T = 288.15 K − 6.5 K/km, P ∝ T^5.25577, ρ ∝ P/T).
+/// Clamped to −500 m … 11 km, the range where the linear lapse rate holds.
+fn relative_air_density(elevation_m: f64) -> f64 {
+    const T0: f64 = 288.15;
+    let t = T0 - 0.0065 * elevation_m.clamp(-500.0, 11_000.0);
+    (T0 / t).powf(-5.25577) * (T0 / t)
+}
+
+/// Centre altitude at which the Moon's upper limb meets the horizon for an
+/// observer at `elevation_m`. See [`moon_rise_set`] for the model.
+fn moon_rise_set_altitude(elevation_m: f64) -> Angle {
+    // Written as the sea-level constant plus a correction so that 0 m is
+    // bit-identical to the pre-height −0.8333°.
+    let rho = relative_air_density(elevation_m);
+    Angle::from_degrees(MOON_RISE_SET_ALTITUDE_DEG + HORIZON_REFRACTION_DEG * (1.0 - rho))
+}
 
 /// Periodic terms for lunar longitude (Σl, 1e-6 °) and distance (Σr, 1e-3 km):
 /// multiples of (D, M, M′, F) with the two coefficients.
@@ -309,7 +329,8 @@ pub fn moon_crossings(
 
 /// When the Moon rises and sets for an observer, around the lunar transit
 /// nearest `night_of`: [`moon_crossings`] at the standard horizon altitude of
-/// −0.8333°.
+/// −0.8333° at sea level, adjusted for the site's elevation (see
+/// **Observer height**).
 ///
 /// **Convention.** The topocentric *centre* of the Moon is tested against
 /// −50′ (−0.8333°): 34′ of standard horizontal refraction plus 16′ for the
@@ -321,6 +342,39 @@ pub fn moon_crossings(
 /// Moon's semi-diameter varies from 14.7′ to 16.7′ with distance and the
 /// fixed 16′ ignores that, a worst case of about 1′ of altitude (~5 s of
 /// time at mid-latitudes).
+///
+/// **Observer height.** The site's [`Location::elevation_m`] enters twice.
+/// The topocentric position already uses it (Meeus ch. 11). The threshold
+/// scales the 34′ of horizontal refraction by the standard-atmosphere air
+/// density ρ(h) relative to sea level, the convention of `astronomy-engine`
+/// (`SearchRiseSet`, observer on the ground):
+///
+/// `altitude = −16′ − 34′ · ρ(h)`, with `ρ = (T/T₀)^−4.25577`,
+/// `T = 288.15 K − 0.0065 K/m · h`.
+///
+/// | h (m) | ρ | centre altitude | shift vs sea level | sea-horizon dip |
+/// |---|---|---|---|---|
+/// | 0 | 1.000 | −0.8333° | 0 | 0 |
+/// | 500 | 0.953 | −0.8066° | +1.6′ | 39′ (0.7°) |
+/// | 2000 | 0.822 | −0.7322° | +6.1′ | 79′ (1.3°) |
+/// | 4200 | 0.655 | −0.6376° | +11.7′ | 114′ (1.9°) |
+///
+/// The shift moves rise later and set earlier by the altitude difference
+/// divided by the Moon's vertical rate (about 0.25°/min at the equator, so
+/// 4200 m is roughly 50 s to 1 min at low latitude, more at high latitude).
+///
+/// **No horizon dip.** The sea-horizon dip, about 1.76′·√h for h in metres
+/// (the last column), is *not* applied. It is the dip of a sea horizon seen
+/// from a height. An observer on a summit or plateau sees the local terrain at
+/// about their own level, which is also what `astronomy-engine`'s
+/// `SearchRiseSet` assumes for a ground-level observer (its dip term is zero
+/// unless the observer is above the ground). Applying the full dip would move
+/// Mauna Kea rise/set by about 8 minutes. A site that looks out over the sea
+/// from a cliff needs a dip: pass an explicit threshold to [`moon_crossings`].
+/// Refraction aloft also depends on the real temperature profile; the
+/// standard lapse rate is assumed, and elevations outside −500 m … 11 km use
+/// the nearest bound for the air density. Twilight ([`crate::twilight`]) is
+/// geometric (−6°, −12°, −18°) and does not depend on height.
 ///
 /// Checked against `astronomy-engine`'s `SearchRiseSet` (upper limb, 34′
 /// refraction, topocentric) within 20 s and against USNO almanac times
@@ -345,11 +399,7 @@ pub fn moon_crossings(
 /// # Ok::<(), skymath::Error>(())
 /// ```
 pub fn moon_rise_set(night_of: OffsetDateTime, site: &Location) -> CrossingOutcome {
-    moon_crossings(
-        Angle::from_degrees(MOON_RISE_SET_ALTITUDE_DEG),
-        night_of,
-        site,
-    )
+    moon_crossings(moon_rise_set_altitude(site.elevation_m()), night_of, site)
 }
 
 /// Geocentric elongation of the Moon from the Sun: the ecliptic-longitude
@@ -557,6 +607,20 @@ pub fn moon_avoidance_lorentzian(
 mod tests {
     use super::*;
     use ::time::macros::datetime;
+
+    #[test]
+    fn rise_set_altitude_by_height_matches_the_documented_table() {
+        for (h, alt) in [
+            (0.0, -0.8333),
+            (500.0, -0.8066),
+            (2000.0, -0.7322),
+            (4200.0, -0.6376),
+        ] {
+            let got = moon_rise_set_altitude(h).degrees();
+            assert!((got - alt).abs() < 5e-5, "{h} m: {got}");
+        }
+        assert_eq!(moon_rise_set_altitude(0.0).degrees(), -0.8333);
+    }
 
     #[test]
     fn meeus_47a_lunar_position() {

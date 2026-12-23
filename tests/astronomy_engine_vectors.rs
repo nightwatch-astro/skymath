@@ -98,6 +98,78 @@ fn moon_rise_set_matches_astronomy_engine() {
 }
 
 #[test]
+fn moon_rise_set_at_high_sites_matches_astronomy_engine_within_20_s() {
+    let v = vectors();
+    let mut compared = 0;
+    for case in v["moon_rise_set_high"].as_array().unwrap() {
+        let loc = site(&v, case["site"].as_str().unwrap());
+        let rises: Vec<_> = case["rise"].as_array().unwrap().iter().map(when).collect();
+        let sets: Vec<_> = case["set"].as_array().unwrap().iter().map(when).collect();
+        let from = when(&case["from"]);
+        // Day 0's rise precedes the first vector (generated from 00:00).
+        for day in 1..11 {
+            let night_of = from + time::Duration::days(day) + time::Duration::hours(12);
+            let CrossingOutcome::Crosses { rise, set } = moon_rise_set(night_of, &loc) else {
+                continue;
+            };
+            let near = |list: &[OffsetDateTime], t| {
+                list.iter()
+                    .map(|e| secs(*e, t))
+                    .fold(f64::INFINITY, f64::min)
+            };
+            assert!(near(&rises, rise) < 20.0, "rise {} day {day}", case["site"]);
+            assert!(near(&sets, set) < 20.0, "set {} day {day}", case["site"]);
+            compared += 1;
+        }
+    }
+    assert!(compared >= 15, "only {compared} days compared");
+}
+
+#[test]
+fn moon_rise_is_earlier_and_set_later_with_height() {
+    let night_of = OffsetDateTime::parse("2026-12-22T12:00:00Z", &Rfc3339).unwrap();
+    let at = |h: f64| {
+        let loc = Location::new(
+            Angle::from_degrees(19.8207),
+            Angle::from_degrees(-155.4681),
+            h,
+        )
+        .unwrap();
+        let CrossingOutcome::Crosses { rise, set } = moon_rise_set(night_of, &loc) else {
+            panic!("no crossing");
+        };
+        (rise, set)
+    };
+    let mut prev = at(0.0);
+    for h in [500.0, 2000.0, 4200.0, 8000.0] {
+        let cur = at(h);
+        // Thinner air refracts less and no sea-horizon dip is applied (see
+        // `moon_rise_set`), so the Moon appears later and vanishes earlier.
+        assert!(cur.0 > prev.0, "rise at {h} m");
+        assert!(cur.1 < prev.1, "set at {h} m");
+        prev = cur;
+    }
+}
+
+#[test]
+fn moon_rise_set_at_sea_level_is_unchanged() {
+    // Pre-height behaviour: a fixed -0.8333 deg centre altitude. At 0 m the
+    // air density is the standard-atmosphere reference, so the result must
+    // equal an explicit moon_crossings at that threshold to the nanosecond.
+    let night_of = OffsetDateTime::parse("2026-12-22T12:00:00Z", &Rfc3339).unwrap();
+    let loc = Location::new(
+        Angle::from_degrees(52.0922),
+        Angle::from_degrees(4.3075),
+        0.0,
+    )
+    .unwrap();
+    assert_eq!(
+        moon_rise_set(night_of, &loc),
+        skymath::moon_crossings(Angle::from_degrees(-0.8333), night_of, &loc)
+    );
+}
+
+#[test]
 fn moon_rise_set_matches_the_usno_almanac() {
     // USNO lists times to the whole minute: tolerance is that rounding
     // (30 s) plus the 20 s skymath-vs-AE spread.

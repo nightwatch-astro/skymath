@@ -16,6 +16,8 @@ import * as A from "astronomy-engine";
 const sites = {
   nl: { lat: 52.0922, lon: 4.3075, h: 6 },
   tromso: { lat: 69.65, lon: 18.956, h: 10 },
+  maunakea: { lat: 19.8207, lon: -155.4681, h: 4200 },
+  paranal: { lat: -24.6272, lon: -70.4042, h: 2635 },
 };
 const obs = (s) => new A.Observer(s.lat, s.lon, s.h);
 const iso = (t) => (t ? t.date.toISOString() : null);
@@ -53,6 +55,24 @@ for (const [site, from] of [["nl", "2026-12-20"], ["tromso", "2026-12-20"], ["nl
     }
   }
   moon_rise_set.push({ site, from: `${from}T00:00:00Z`, ...events });
+}
+
+// --- Moon rise/set at high sites (observer height) ----------------------
+// SearchRiseSet scales refraction with the air density at the observer's
+// elevation and applies no horizon dip for a ground-level observer.
+const moon_rise_set_high = [];
+for (const site of ["maunakea", "paranal"]) {
+  const events = { rise: [], set: [] };
+  for (const [name, dir] of [["rise", +1], ["set", -1]]) {
+    let t = at("2026-12-20T00:00:00Z");
+    const end = t.AddDays(14);
+    while (t.tt < end.tt) {
+      const e = A.SearchRiseSet(A.Body.Moon, obs(sites[site]), dir, t, 2);
+      if (e) events[name].push(iso(e));
+      t = e ? e.AddDays(0.01) : t.AddDays(2);
+    }
+  }
+  moon_rise_set_high.push({ site, from: "2026-12-20T00:00:00Z", ...events });
 }
 
 // --- topocentric Moon and target separation ---------------------------
@@ -119,5 +139,5 @@ for (const [name, tgt] of Object.entries({ ...targets, sirius: [101.2875, -16.71
 console.log(JSON.stringify({
   meta: { script: "scripts/gen_astronomy_engine_vectors.mjs", astronomy_engine: "2.1.19",
     note: "instants ISO-8601 UTC; angles degrees; AE SearchAltitude/SearchRiseSet for events" },
-  sites, twilight, moon_rise_set, moon_topo, moon_phase, opposition,
+  sites, twilight, moon_rise_set, moon_rise_set_high, moon_topo, moon_phase, opposition,
 }, null, 1));
