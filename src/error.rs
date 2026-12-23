@@ -28,6 +28,10 @@ pub enum Error {
     #[error("unknown constellation abbreviation: {0}")]
     UnknownConstellation(String),
 
+    /// A time-zone name is not in the bundled IANA database (`tz` feature).
+    #[error("unknown IANA time zone: {0}")]
+    UnknownTimeZone(String),
+
     /// A numeric quantity was outside its valid domain (RA `[0, 360)`°, Dec
     /// `[-90, 90]`°, latitude/longitude bounds, non-finite input, or a formula
     /// validity edge such as airmass below the horizon).
