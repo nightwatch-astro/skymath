@@ -6,7 +6,7 @@ Validation guide — proves the feature works end-to-end. See
 
 ## Prerequisites
 
-- Rust ≥ 1.74 (pinned via `rust-toolchain.toml`), optionally `task`.
+- Rust ≥ 1.100 (pinned via `rust-toolchain.toml`), optionally `task`.
 
 ## Full local gate
 

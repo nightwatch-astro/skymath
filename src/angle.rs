@@ -726,7 +726,7 @@ fn format_sexagesimal(value: f64, signed: bool, style: SexaStyle, is_ra: bool) -
             "{whole_seconds:02}.{fraction:0exact_decimals$}",
             fraction = ticks % per_second
         );
-        c.extend(std::iter::repeat('0').take(decimals - exact_decimals));
+        c.extend(std::iter::repeat_n('0', decimals - exact_decimals));
         c
     };
     match style.separator {
