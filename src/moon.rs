@@ -30,6 +30,9 @@ const J2000_JD: f64 = 2_451_545.0;
 const KM_PER_AU: f64 = 149_597_870.7;
 /// Mean synodic elongation rate of the Moon from the Sun, degrees/day.
 const SYNODIC_RATE_DEG_PER_DAY: f64 = 12.190_749;
+/// Altitude of the Moon's topocentric centre at rise and set: −34′ refraction
+/// and −16′ semi-diameter. See [`moon_rise_set`].
+const MOON_RISE_SET_ALTITUDE_DEG: f64 = -0.833_3;
 
 /// Periodic terms for lunar longitude (Σl, 1e-6 °) and distance (Σr, 1e-3 km):
 /// multiples of (D, M, M′, F) with the two coefficients.
@@ -272,13 +275,20 @@ pub fn lunar_separation(target: Equatorial, at: OffsetDateTime, site: &Location)
 /// around the lunar transit nearest `night_of` (moving-body iteration of the
 /// analytic solver; the Moon moves ~13°/day). Matches astroplan within ±3 min.
 ///
+/// `threshold` is the altitude of the Moon's topocentric *centre*. A `threshold`
+/// of 0° is the geometric horizon, which is *not* what an almanac calls
+/// moonrise (it is 5 to 8 minutes late at rise and early at set at mid
+/// latitudes): for displayed rise and set use [`moon_rise_set`]. Use this
+/// function for an obstruction floor or any other fixed altitude.
+///
 /// ```
 /// use skymath::{moon_crossings, Angle, CrossingOutcome, Location};
 /// use time::OffsetDateTime;
 ///
 /// let site = Location::parse("+52 05 32", "+004 18 27", 6.0)?;
-/// match moon_crossings(Angle::from_degrees(0.0), OffsetDateTime::now_utc(), &site) {
-///     CrossingOutcome::Crosses { rise, set } => println!("Moon: {rise} -> {set}"),
+/// // 10° obstruction floor: when the Moon is usable, not when it is on the horizon.
+/// match moon_crossings(Angle::from_degrees(10.0), OffsetDateTime::now_utc(), &site) {
+///     CrossingOutcome::Crosses { rise, set } => println!("Moon above 10°: {rise} -> {set}"),
 ///     outcome => println!("{outcome:?}"),
 /// }
 /// # Ok::<(), skymath::Error>(())
@@ -295,6 +305,182 @@ pub fn moon_crossings(
         site,
         0.0,
     )
+}
+
+/// When the Moon rises and sets for an observer, around the lunar transit
+/// nearest `night_of`: [`moon_crossings`] at the standard horizon altitude of
+/// −0.8333°.
+///
+/// **Convention.** The topocentric *centre* of the Moon is tested against
+/// −50′ (−0.8333°): 34′ of standard horizontal refraction plus 16′ for the
+/// Moon's apparent semi-diameter, so the result is the moment the *upper limb*
+/// appears or disappears, as in an almanac. This is the same −0.8333° the Sun
+/// uses (34′ + the Sun's 16′ semi-diameter). Unlike the Sun, the Moon's
+/// parallax (up to ~61′) is *not* folded into the constant: it is already in
+/// [`moon_position_topocentric`], which is why no `0.7275 π` term appears. The
+/// Moon's semi-diameter varies from 14.7′ to 16.7′ with distance and the
+/// fixed 16′ ignores that, a worst case of about 1′ of altitude (~5 s of
+/// time at mid-latitudes).
+///
+/// Checked against `astronomy-engine`'s `SearchRiseSet` (upper limb, 34′
+/// refraction, topocentric) within 20 s and against USNO almanac times
+/// (whole minutes) at 52.09°N over 10 nights each; a geometric-centre
+/// threshold of 0° (see [`moon_crossings`]) is instead 5.5 to 8.7 minutes
+/// late at rise and early at set at that latitude. Refraction at the horizon
+/// varies with weather by several arcminutes; this is a planning-grade
+/// almanac time, not an observation.
+///
+/// ```
+/// use skymath::{moon_rise_set, CrossingOutcome, Location};
+/// use time::macros::datetime;
+///
+/// let site = Location::parse("+52 05 32", "+004 18 27", 6.0)?;
+/// let CrossingOutcome::Crosses { rise, set } = moon_rise_set(datetime!(2026-12-22 12:00 UTC), &site)
+/// else {
+///     unreachable!("the Moon rises and sets at 52°N")
+/// };
+/// // USNO: rise 13:27 UTC; the set that follows is the next morning.
+/// assert!((rise - datetime!(2026-12-22 13:27 UTC)).whole_seconds().abs() < 45);
+/// assert!(set > rise);
+/// # Ok::<(), skymath::Error>(())
+/// ```
+pub fn moon_rise_set(night_of: OffsetDateTime, site: &Location) -> CrossingOutcome {
+    moon_crossings(
+        Angle::from_degrees(MOON_RISE_SET_ALTITUDE_DEG),
+        night_of,
+        site,
+    )
+}
+
+/// Geocentric elongation of the Moon from the Sun: the ecliptic-longitude
+/// difference λ☾ − λ☉ in [0°, 360°), mean equinox of date. 0° is new, 90°
+/// first quarter, 180° full, 270° last quarter; it is *signed*, so unlike
+/// [`moon_phase_angle`] it tells waxing (0° to 180°) from waning.
+///
+/// The Sun term is the apparent longitude (aberration and the Ω nutation term,
+/// Meeus ch. 25), the Moon term the mean-equinox ELP longitude of
+/// [`moon_position`]; the mixed nutation is at most ~17″. Checked against
+/// `astronomy-engine`'s `MoonPhase` within 0.05°.
+///
+/// ```
+/// use skymath::moon_elongation;
+/// use time::macros::datetime;
+///
+/// // Full Moon 2026-12-24 01:28 UTC (USNO).
+/// let e = moon_elongation(datetime!(2026-12-24 01:28 UTC)).degrees();
+/// assert!((e - 180.0).abs() < 0.5);
+/// ```
+pub fn moon_elongation(at: OffsetDateTime) -> Angle {
+    let (moon_lambda, _, _) = lunar_coords(at);
+    let (sun_lambda, _, _) = solar_coords(at);
+    Angle::from_degrees((moon_lambda - sun_lambda).rem_euclid(360.0))
+}
+
+/// Days from full Moon: the Moon's phase angle mapped linearly to time by the
+/// mean synodic rate, so it is 0 at full and about 14.77 at new, never
+/// negative and not signed for waxing or waning. This is the `d` that
+/// [`moon_avoidance_lorentzian`] uses.
+///
+/// The map is a mean-motion approximation: against clock time the true age
+/// differs by up to roughly ±0.6 day.
+///
+/// ```
+/// use skymath::moon_age_from_full_days;
+/// use time::macros::datetime;
+///
+/// let d = moon_age_from_full_days(datetime!(2026-12-24 01:28 UTC));
+/// // Full Moon (USNO 01:28 UTC): within a day of the mean-rate map's zero.
+/// assert!(d < 1.0);
+/// ```
+pub fn moon_age_from_full_days(at: OffsetDateTime) -> f64 {
+    moon_phase_angle(at).degrees().abs() / SYNODIC_RATE_DEG_PER_DAY
+}
+
+/// [`moon_avoidance_lorentzian`] at a given age instead of an instant:
+///
+/// `S(d) = separation_at_full / (1 + (d / half_width_days)²)`
+///
+/// with `d` in days from full Moon (see [`moon_age_from_full_days`]). A
+/// negative age is treated as its absolute value; a non-positive
+/// `half_width_days` never divides by zero.
+///
+/// ```
+/// use skymath::{moon_avoidance_lorentzian_at_age, Angle};
+///
+/// let full = Angle::from_degrees(60.0);
+/// assert!((moon_avoidance_lorentzian_at_age(full, 7.0, 0.0).degrees() - 60.0).abs() < 1e-12);
+/// assert!((moon_avoidance_lorentzian_at_age(full, 7.0, 7.0).degrees() - 30.0).abs() < 1e-12);
+/// ```
+pub fn moon_avoidance_lorentzian_at_age(
+    separation_at_full: Angle,
+    half_width_days: f64,
+    age_days: f64,
+) -> Angle {
+    let h = half_width_days.max(f64::MIN_POSITIVE);
+    separation_at_full / (1.0 + (age_days.abs() / h).powi(2))
+}
+
+/// The named phase of the Moon: eight 45° sectors of [`moon_elongation`],
+/// each centred on its principal phase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum MoonPhase {
+    /// Elongation within 22.5° of 0°.
+    New,
+    /// 22.5° to 67.5°.
+    WaxingCrescent,
+    /// 67.5° to 112.5°.
+    FirstQuarter,
+    /// 112.5° to 157.5°.
+    WaxingGibbous,
+    /// 157.5° to 202.5°.
+    Full,
+    /// 202.5° to 247.5°.
+    WaningGibbous,
+    /// 247.5° to 292.5°.
+    LastQuarter,
+    /// 292.5° to 337.5°.
+    WaningCrescent,
+}
+
+impl MoonPhase {
+    /// The sector containing `elongation` (any angle; it is wrapped to
+    /// [0°, 360°)). Lower bounds are inclusive: exactly 22.5° is
+    /// [`WaxingCrescent`](Self::WaxingCrescent).
+    ///
+    /// ```
+    /// use skymath::{Angle, MoonPhase};
+    ///
+    /// assert_eq!(MoonPhase::from_elongation(Angle::from_degrees(90.0)), MoonPhase::FirstQuarter);
+    /// assert_eq!(MoonPhase::from_elongation(Angle::from_degrees(-10.0)), MoonPhase::New);
+    /// ```
+    #[must_use]
+    pub fn from_elongation(elongation: Angle) -> Self {
+        let sector = ((elongation.degrees().rem_euclid(360.0) + 22.5) / 45.0).floor() as usize % 8;
+        match sector {
+            0 => Self::New,
+            1 => Self::WaxingCrescent,
+            2 => Self::FirstQuarter,
+            3 => Self::WaxingGibbous,
+            4 => Self::Full,
+            5 => Self::WaningGibbous,
+            6 => Self::LastQuarter,
+            _ => Self::WaningCrescent,
+        }
+    }
+}
+
+/// The named phase of the Moon at `at`: [`MoonPhase::from_elongation`] of
+/// [`moon_elongation`].
+///
+/// ```
+/// use skymath::{moon_phase, MoonPhase};
+/// use time::macros::datetime;
+///
+/// assert_eq!(moon_phase(datetime!(2026-12-24 01:28 UTC)), MoonPhase::Full);
+/// ```
+pub fn moon_phase(at: OffsetDateTime) -> MoonPhase {
+    MoonPhase::from_elongation(moon_elongation(at))
 }
 
 /// The Moon's phase angle `i` (Sun–Moon–Earth angle, Meeus ch. 48 exact
@@ -360,9 +546,11 @@ pub fn moon_avoidance_lorentzian(
     half_width_days: f64,
     at: OffsetDateTime,
 ) -> Angle {
-    let days_from_full = moon_phase_angle(at).degrees().abs() / SYNODIC_RATE_DEG_PER_DAY;
-    let h = half_width_days.max(f64::MIN_POSITIVE);
-    separation_at_full / (1.0 + (days_from_full / h).powi(2))
+    moon_avoidance_lorentzian_at_age(
+        separation_at_full,
+        half_width_days,
+        moon_age_from_full_days(at),
+    )
 }
 
 #[cfg(test)]
@@ -408,6 +596,50 @@ mod tests {
         assert!((i - 69.075_6).abs() < 0.05, "i = {i}");
         let k = moon_illumination(at);
         assert!((k - 0.678_6).abs() < 0.005, "k = {k}");
+    }
+
+    #[test]
+    fn age_and_lorentzian_at_age_agree_with_the_instant_form() {
+        let at = datetime!(2026-07-11 22:00 UTC);
+        let s = Angle::from_degrees(60.0);
+        let age = moon_age_from_full_days(at);
+        assert!((0.0..14.8).contains(&age), "{age}");
+        let direct = moon_avoidance_lorentzian(s, 7.0, at).degrees();
+        assert!((moon_avoidance_lorentzian_at_age(s, 7.0, age).degrees() - direct).abs() < 1e-12);
+        // Sign of the age does not matter; zero half-width is finite.
+        assert_eq!(
+            moon_avoidance_lorentzian_at_age(s, 7.0, -3.0),
+            moon_avoidance_lorentzian_at_age(s, 7.0, 3.0)
+        );
+        assert!(moon_avoidance_lorentzian_at_age(s, 0.0, 1.0)
+            .degrees()
+            .is_finite());
+        // Around the December 2026 new Moon the age nears, and cannot pass,
+        // half a synodic month (29.530589 / 2 = 14.7653); the phase angle
+        // stays a little under 180° because the Moon is off the ecliptic.
+        let newest = (0..96)
+            .map(|h| {
+                moon_age_from_full_days(
+                    datetime!(2026-12-08 12:00 UTC) + ::time::Duration::hours(h),
+                )
+            })
+            .fold(0.0, f64::max);
+        assert!((14.0..=14.7653).contains(&newest), "{newest}");
+    }
+
+    #[test]
+    fn phase_sectors_cover_the_circle_with_inclusive_lower_bounds() {
+        let at = |d: f64| MoonPhase::from_elongation(Angle::from_degrees(d));
+        assert_eq!(at(0.0), MoonPhase::New);
+        assert_eq!(at(22.4), MoonPhase::New);
+        assert_eq!(at(22.5), MoonPhase::WaxingCrescent);
+        assert_eq!(at(157.4), MoonPhase::WaxingGibbous);
+        assert_eq!(at(157.5), MoonPhase::Full);
+        assert_eq!(at(270.0), MoonPhase::LastQuarter);
+        assert_eq!(at(337.5), MoonPhase::New);
+        assert_eq!(at(337.4), MoonPhase::WaningCrescent);
+        assert_eq!(at(-90.0), MoonPhase::LastQuarter);
+        assert_eq!(at(450.0), MoonPhase::FirstQuarter);
     }
 
     #[test]
