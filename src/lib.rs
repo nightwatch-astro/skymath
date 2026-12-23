@@ -39,8 +39,10 @@ pub use error::{Error, Result};
 pub use frames::{from_ecliptic, from_galactic, to_ecliptic, to_galactic, Ecliptic, Galactic};
 #[doc(inline)]
 pub use moon::{
-    lunar_separation, moon_avoidance_lorentzian, moon_crossings, moon_distance_km,
-    moon_illumination, moon_phase_angle, moon_position, moon_position_topocentric,
+    lunar_separation, moon_age_from_full_days, moon_avoidance_lorentzian,
+    moon_avoidance_lorentzian_at_age, moon_crossings, moon_distance_km, moon_elongation,
+    moon_illumination, moon_phase, moon_phase_angle, moon_position, moon_position_topocentric,
+    moon_rise_set, MoonPhase,
 };
 #[doc(inline)]
 pub use observer::{
@@ -49,7 +51,7 @@ pub use observer::{
     Location,
 };
 #[doc(inline)]
-pub use sun::{sun_position, twilight, Twilight, TwilightOutcome};
+pub use sun::{next_opposition, sun_position, twilight, Twilight, TwilightOutcome};
 #[doc(inline)]
 pub use time::{
     datetime_to_mjd, format_date_obs, gmst, jd_to_mjd, julian_date, julian_epoch_of, lst,

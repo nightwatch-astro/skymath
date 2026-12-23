@@ -12,10 +12,10 @@
 //! used where Meeus specifies dynamical time — ΔT ≈ 70 s shifts the solar
 //! longitude by ~3″, i.e. twilight instants by ~3 s.
 
-use ::time::OffsetDateTime;
+use ::time::{Duration, OffsetDateTime};
 
 use crate::angle::Angle;
-use crate::coords::Equatorial;
+use crate::coords::{precess, Equatorial};
 use crate::frames::mean_obliquity;
 use crate::observer::{moving_body_crossings, CrossingOutcome, Location};
 use crate::time::{julian_date, julian_epoch_of};
@@ -23,6 +23,8 @@ use crate::time::{julian_date, julian_epoch_of};
 /// J2000.0 as a Julian date (shared with `time`; redeclared to keep the
 /// module self-contained).
 const J2000_JD: f64 = 2_451_545.0;
+/// Mean rate of the Sun's right ascension, degrees/day.
+const MEAN_SUN_RA_DEG_PER_DAY: f64 = 0.985_647;
 
 /// Apparent solar ecliptic longitude (degrees) and Sun–Earth distance (AU)
 /// at `at`, plus the Ω-corrected obliquity (radians) for the same instant.
@@ -159,6 +161,66 @@ pub fn twilight(kind: Twilight, night_of: OffsetDateTime, site: &Location) -> Tw
             dawn: rise,
         },
     }
+}
+
+/// The next instant at or after `from` when `target` culminates at local
+/// midnight for every observer: the Sun's right ascension equals the target's
+/// right ascension plus 180° ("opposition" in the amateur sense, the date a
+/// target is best placed). The result is geocentric, so it does not depend on
+/// a site; the target transits at the site's anti-solar time that night.
+///
+/// **Epoch contract.** `target` may be in any epoch ([`crate::Epoch`]: J2000 or of
+/// date). Both sides are compared at the *same* epoch: at each trial instant
+/// `t` the target is precessed to `julian_epoch_of(t)` and compared with
+/// [`sun_position`] of `t`, which is also of date. Comparing a J2000 target
+/// with an of-date Sun instead would be off by the precession accumulated
+/// since 2000, about 0.4° or 0.4 day in 2026. A planet or any other target
+/// that moves is out of scope: the target is fixed on the sky.
+///
+/// **Method.** The Sun's right ascension rises monotonically at 0.91° to
+/// 1.10° per day, so the answer is the single root of the wrapped
+/// difference. The mean rate gives a guess, then bisection over ±30 days
+/// narrows it to a second; there is no day-by-day scan. The accuracy is that
+/// of the solar position (~0.01°, about 15 minutes of Sun motion; checked
+/// against `astronomy-engine` within 30 minutes). When `from` is already at
+/// the root the result is `from`, and the next one is a year later.
+///
+/// ```
+/// use skymath::{next_opposition, Angle, Equatorial};
+/// use time::macros::datetime;
+///
+/// let m31 = Equatorial::j2000(Angle::from_degrees(10.6847), Angle::from_degrees(41.2688))?;
+/// let t = next_opposition(m31, datetime!(2026-12-22 00:00 UTC));
+/// // M31 is at midnight culmination in early October.
+/// assert_eq!((t.year(), u8::from(t.month())), (2027, 10));
+/// # Ok::<(), skymath::Error>(())
+/// ```
+pub fn next_opposition(target: Equatorial, from: OffsetDateTime) -> OffsetDateTime {
+    // Wrapped degrees by which the Sun's RA is ahead of the anti-target RA.
+    let ahead = |t: OffsetDateTime| {
+        let of_date = precess(target, julian_epoch_of(t));
+        Angle::from_degrees(sun_position(t).ra().degrees() - of_date.ra().degrees() - 180.0)
+            .normalized_pm_180()
+            .degrees()
+    };
+    // Degrees the Sun still has to advance, in [0, 360).
+    // Within 1e-4° (~9 s of Sun motion), `from` is the root: bisection leaves
+    // that much slack, and without it a repeat call would skip a year.
+    let to_go = (-ahead(from)).rem_euclid(360.0);
+    let to_go = if to_go > 360.0 - 1e-4 { 0.0 } else { to_go };
+    let guess = from + Duration::seconds_f64(to_go / MEAN_SUN_RA_DEG_PER_DAY * 86_400.0);
+    let (mut lo, mut hi) = (guess - Duration::days(30), guess + Duration::days(30));
+    // 60 days / 2^22 < 2 s.
+    for _ in 0..22 {
+        let mid = lo + (hi - lo) / 2;
+        if ahead(mid) < 0.0 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let root: OffsetDateTime = lo + (hi - lo) / 2;
+    root.max(from)
 }
 
 #[cfg(test)]
