@@ -5,7 +5,7 @@ lanes:
   # README.md and docs/guide.md into the crate docs (include_str!). No file is a safe skip.
   rust:
     jobs: 1
-  # The heavy tier: the Windows leg. No paths: a heavy lane takes none.
+  # The heavy tier: the minimum-Rust check and the exact-head fuzz. No paths: a heavy lane takes none.
   heavy:
     tier: heavy
   supply-chain: {}
