@@ -15,7 +15,7 @@ planning-grade (≤1′) accuracy contract enforced by tolerance-pinned tests.
 
 ## Technical Context
 
-**Language/Version**: Rust, MSRV 1.74, edition 2021 (matches target-match)
+**Language/Version**: Rust, MSRV 1.100, edition 2021 (matches target-match)
 
 **Primary Dependencies**: `thiserror` 2 (typed error), `time` 0.3 (datetime/MJD);
 optional `serde` 1 (derives, off by default). Dev-only: `proptest` (property tests),

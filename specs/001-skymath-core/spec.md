@@ -274,7 +274,7 @@ equinox points).
   raw-f64 API; ephemeris inputs are offset-carrying datetimes (`OffsetDateTime`); FITS
   date parsing returns naive datetimes with an explicit UTC bridge; lenient parsing
   errors on garbage; public accuracy contract ≤1 arcminute with stricter internal
-  tolerances; MSRV 1.74; Apache-2.0.
+  tolerances; MSRV 1.100; Apache-2.0.
 - **Code provenance**: the angle/coordinate core and its tests are extracted from
   target-match; date/MJD handling from fits-header; alt-az, galactic, airmass,
   refraction, rise/set structure, and location parsing are ported from
