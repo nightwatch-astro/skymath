@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/nightwatch-astro/skymath/compare/v0.8.0...v0.8.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **package:** publish only the library sources and docs ([#84](https://github.com/nightwatch-astro/skymath/issues/84)) ([247c989](https://github.com/nightwatch-astro/skymath/commit/247c989ccec2912ee24698c4a5866fc27af25128))
+
 ## [0.8.0](https://github.com/nightwatch-astro/skymath/compare/v0.7.2...v0.8.0) (2026-12-23)
 
 
