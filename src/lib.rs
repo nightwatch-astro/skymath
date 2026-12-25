@@ -16,6 +16,7 @@ pub mod guide {}
 pub mod moon;
 pub mod night;
 pub mod observer;
+pub mod sky_brightness;
 pub mod sun;
 pub mod time;
 pub mod wcs;
@@ -61,6 +62,10 @@ pub use observer::{
     airmass, alt_az, altitude_crossings, field_rotation_rate, hour_angle, parallactic_angle,
     refraction_apparent_to_true, refraction_true_to_apparent, transit, CrossingOutcome, Horizontal,
     Location,
+};
+#[doc(inline)]
+pub use sky_brightness::{
+    dark_sky_photons, moon_photons, moon_v_magnitude, passband_moon_to_sky, MoonGeometry, SkyParams,
 };
 #[doc(inline)]
 pub use sun::{next_opposition, sun_position, twilight, Twilight, TwilightOutcome};
