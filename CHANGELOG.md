@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.0](https://github.com/nightwatch-astro/skymath/compare/v0.8.1...v0.9.0) (2026-12-25)
+
+
+### Features
+
+* **sky_brightness:** Moon-over-sky photon ratio for passbands ([#91](https://github.com/nightwatch-astro/skymath/issues/91)) ([6d2f326](https://github.com/nightwatch-astro/skymath/commit/6d2f326cf5b3f31cd6df3d8a186e72a14c706860))
+* **sky_brightness:** Moon-over-sky photon ratio for passbands (K&S 1991 with band scaling) ([6d2f326](https://github.com/nightwatch-astro/skymath/commit/6d2f326cf5b3f31cd6df3d8a186e72a14c706860))
+
 ## [0.8.1](https://github.com/nightwatch-astro/skymath/compare/v0.8.0...v0.8.1) (2026-12-24)
 
 
