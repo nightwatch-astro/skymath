@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   benches:
-    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@e2af8c565daafadbc3e7264e8fce7a705db26bc3 # v3.10.2
+    uses: sjors-agentic/ci-workflows/.github/workflows/codspeed.yml@3a824314def9799e7e9aced630590e0cea259900 # v3.16.0
     permissions:
       contents: read
       id-token: write
