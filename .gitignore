@@ -267,8 +267,6 @@ __pycache__/
 /target
 
 
-# APM dependencies
-apm_modules/
 specs/**/spec-status.md
 
 # Beads / Dolt files (added by bd init)

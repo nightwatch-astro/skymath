@@ -44,6 +44,7 @@ maintainer input.
   worktree.create): feature is clearly not tiny; repo is dedicated so no worktree needed.
 - **[ASSUMPTION] APM dependencies unpinned** (mirrors target-match's apm.yml exactly,
   which is also unpinned); pinning is a family-wide hygiene task, not a skymath concern.
+  *Superseded: the repository no longer uses APM.*
 - **[DECISION] astro-math donor reality check**: `gaker/astro-math` 0.2.1 (latest
   published) ships no `refraction`, `galactic`, or `rise_set` modules and no 30 KB
   AstroPy vector file — only `transforms`/`sidereal`/`location`/`time`/`projection`.
