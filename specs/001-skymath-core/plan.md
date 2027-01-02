@@ -43,8 +43,8 @@ queued (target-match, fits-header, simbad-resolver/xisf-header, alm)
 ## Constitution Check
 
 `.specify/memory/constitution.md` is the unfilled template (deliberate — maintainer
-declined ratification family-wide; principles live in `AGENTS.md`). Gates evaluated
-against `AGENTS.md` + the family conventions instead:
+declined ratification family-wide). Gates evaluated against the family conventions
+instead (the generated `AGENTS.md` has since been removed with APM):
 
 - Pure library, no I/O, no catalogue data — **pass** (FR-X1)
 - Typed public error, no `anyhow` in public API — **pass** (FR-X2; `thiserror`)
